@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { validateTipLinkInput } from "@/lib/tipLink";
 import { readTipLinkSettings, writeTipLinkSettings } from "@/lib/tipLinkStore";
 
-// Owner-only: middleware.ts guards every /api/admin path with Basic Auth.
+// Owner-only: src/middleware.ts guards every /api/admin path with Basic Auth.
 export const dynamic = "force-dynamic";
 
 export async function GET() {

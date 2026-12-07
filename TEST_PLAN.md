@@ -19,9 +19,10 @@ refactor added, and the manual smoke checklist used before deploys.
 | Level | Framework | Where |
 |-------|-----------|-------|
 | Unit | Vitest (node) | `src/lib/__tests__/*.test.ts` |
-| API route | Vitest with mocked DB | (planned — see §9) |
+| API route | Vitest with mocked DB | `adminSourcesRoute.test.ts`, `cronTriageRoute.test.ts` |
 | Component | Vitest + RTL + jsdom | (planned — see §9) |
-| Manual smoke / e2e | Manual checklist | §8 |
+| End-to-end | Vitest + Playwright against `next start` | `e2e/app.e2e.ts` (`npm run test:e2e`) |
+| Manual smoke | Manual checklist | §8 |
 
 ## 3. Environments
 
@@ -44,9 +45,10 @@ refactor added, and the manual smoke checklist used before deploys.
 | `lib/heuristics.ts` | ✅ | Type / process / notes / price |
 | `lib/heuristicsHelpers` | ✅ NEW | `tokenizeNotesSegment`, `filterNoiseTokens`, `normalizeNoteCase` |
 | `lib/db.ts` | ✅ NEW | `chunkedBatchInsert` (no-op, single, multi, exact, error) |
-| `lib/sourceStore.ts` | ✅ NEW | `initDb` memoization |
+| `lib/db.ts` `ensureDbInit` | ✅ | One schema setup for parallel callers, retry after a failure (`dbInit.test.ts`) |
 | `lib/siteAuth.ts` | ✅ NEW | `isAuthData` type guard |
-| `lib/feedDiscovery.ts` | partial | Logger now wired; expand fixture coverage later |
+| `lib/feedDiscovery.ts` | ✅ | Linked feed, earliest common path, 10-link cap, stalled site ends after two timeouts |
+| `app/api/auth/login/route.ts` | ✅ | Owner sign-in with the database down, JSON 503 for others, 401 |
 | `lib/coffeeFilters.ts` | ✅ | Search, filter, sort |
 | `lib/formatters.ts` | ✅ | Date / time-ago |
 | `lib/noteColors.ts` | ✅ | Note → class mapping |
@@ -61,8 +63,8 @@ unit tests assert:
 - `chunkedBatchInsert` produces the same statements as the inline loops it
   replaced (no-op for empty, exact and ragged chunk splits, error
   propagation).
-- `sourceStore` calls `initDb` exactly once across parallel reads, and
-  re-initializes after `__resetSourceStoreInitForTests`.
+- `ensureDbInit` runs `initDb` once for parallel callers and runs it again
+  after a failed attempt (`dbInit.test.ts`).
 - `siteAuth.isAuthData` correctly narrows untyped JSON before any
   property access — replacing the previous `any` cast.
 - `extractImage` falls back through `s:image` → `media:content` →
@@ -113,8 +115,12 @@ Run before any production deploy. Against `npm run dev` (or a preview URL):
 12. `npm run build && npm start` produces a production bundle with the
     same behavior.
 
-Optional: turn the first 5 steps into a Playwright spec
-(`e2e/smoke.spec.ts`) once we add the dev dep.
+Automated already in `e2e/app.e2e.ts`: step 2 (search), step 7, step 9
+(login and the redirect check), the Basic Auth part of step 10, and step 12
+(the suite runs the production build). It also covers the cron routes, the
+30-day display window, failure reasons, Rescan, automatic repair, the
+cross-site write check, and the owner page messages when the server sends
+no JSON or no reply.
 
 ## 9. Known gaps and future work
 
@@ -123,5 +129,6 @@ Optional: turn the first 5 steps into a Playwright spec
   files to `// @vitest-environment jsdom`.
 - **API route tests** for `/api/coffees` should mock `getCoffees` /
   `fetchAllFeeds` and assert cache TTL behavior on the local-dev path.
-- **Playwright e2e** for the 12 smoke steps above.
+- **Playwright e2e** for the smoke steps that are still manual (3-6, 8, 11
+  and the add/toggle/remove parts of 10).
 - **Coverage gating** in CI once the above land.

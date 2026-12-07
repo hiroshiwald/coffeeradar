@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { validateFeedUrl } from "../feedValidator";
+import { FEED_TIMEOUT_MS } from "../constants";
 
 const COFFEE_ATOM = `<?xml version="1.0"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
@@ -65,6 +66,34 @@ describe("validateFeedUrl", () => {
     expect(r.reason).toBe("merch_only");
     expect(r.entryCount).toBe(1);
     expect(r.coffeeEntryCount).toBe(0);
+  });
+
+  it("treats a body that breaks off as a fetch failure, not a thrown error", async () => {
+    globalThis.fetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      text: async () => {
+        throw new TypeError("terminated");
+      },
+    }) as unknown as Response);
+    const r = await validateFeedUrl("https://ex.com/truncated");
+    expect(r).toMatchObject({ ok: false, reason: "fetch_failed" });
+  });
+
+  it("stops a body that stalls after FEED_TIMEOUT_MS", async () => {
+    vi.useFakeTimers();
+    // Headers arrive at once; the body finishes only when the request is aborted.
+    globalThis.fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => ({
+      ok: true,
+      status: 200,
+      text: () => new Promise<string>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      }),
+    }) as unknown as Response);
+    const pending = validateFeedUrl("https://ex.com/slow");
+    await vi.advanceTimersByTimeAsync(FEED_TIMEOUT_MS);
+    await expect(pending).resolves.toMatchObject({ ok: false, reason: "fetch_failed" });
+    vi.useRealTimers();
   });
 
   it("flags fetch failures", async () => {

@@ -8,6 +8,27 @@ function unauthorizedResponse(): NextResponse {
   });
 }
 
+function originHost(origin: string): string | null {
+  try {
+    return new URL(origin).host;
+  } catch {
+    // "null" (sandboxed frames) and other unparseable origins match no host.
+    return null;
+  }
+}
+
+// A browser resends cached Basic credentials on any request to this site, even
+// a form posted from another site. So a write must come from our own pages.
+// Requests with neither header (curl, scripts) are not from a browser form.
+function isCrossSiteWrite(req: NextRequest): boolean {
+  if (req.method === "GET" || req.method === "HEAD") return false;
+  const fetchSite = req.headers.get("sec-fetch-site");
+  if (fetchSite !== null) return fetchSite !== "same-origin";
+  const origin = req.headers.get("origin");
+  if (origin === null) return false;
+  return originHost(origin) !== req.headers.get("host");
+}
+
 function handleBasicAuth(req: NextRequest): NextResponse {
   const expectedUser = process.env.OWNER_USERNAME;
   const expectedPass = process.env.OWNER_PASSWORD;
@@ -29,6 +50,10 @@ function handleBasicAuth(req: NextRequest): NextResponse {
 
   if (username !== expectedUser || password !== expectedPass) {
     return unauthorizedResponse();
+  }
+
+  if (isCrossSiteWrite(req)) {
+    return new NextResponse("Cross-site request refused.", { status: 403 });
   }
 
   return NextResponse.next();

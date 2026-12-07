@@ -10,24 +10,33 @@ export function useOwnerActions({ setSources, setSuggestions }: UseOwnerActionsP
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
 
+  // Never rejects: errors become a status message, so callers can await it in click handlers.
   async function doAction(action: string, payload: Record<string, string>) {
     setBusy(true);
     setStatusMessage("");
-    const res = await fetch("/api/admin/sources", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, ...payload }),
-    });
-    const data = await res.json();
-    if (data.sources) setSources(data.sources);
-    if (!res.ok) setStatusMessage(data.error ?? "Action failed.");
-    else if (data.discovery?.message) setStatusMessage(data.discovery.message);
-    else setStatusMessage("Saved.");
-    setBusy(false);
+    try {
+      const res = await fetch("/api/admin/sources", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, ...payload }),
+      });
+      const data = await res.json();
+      if (data.sources) setSources(data.sources);
+      if (data.suggestions) setSuggestions(data.suggestions);
+      if (!res.ok) setStatusMessage(data.error ?? "Action failed.");
+      else if (data.discovery?.message) setStatusMessage(data.discovery.message);
+      else setStatusMessage("Saved.");
+    } catch (err) {
+      console.error(`Owner action ${action} failed:`, err);
+      setStatusMessage("Action failed: the server did not return a valid response.");
+    } finally {
+      setBusy(false);
+    }
   }
 
-  function dismissSuggestion(oldUrl: string) {
-    setSuggestions((prev) => prev.filter((s) => s.sourceUrl !== oldUrl));
+  // Deletes the card on the server, so it stays gone after a reload.
+  async function dismissSuggestion(oldUrl: string) {
+    await doAction("dismiss_suggestion", { oldUrl });
   }
 
   return { busy, statusMessage, setStatusMessage, doAction, dismissSuggestion };

@@ -35,7 +35,7 @@ CoffeeRadar is a Next.js app that aggregates recent coffee releases from special
    - in-memory list seeded from `data/sources.json`.
 2. `fetchAllFeeds()` fetches enabled feeds with bounded concurrency.
 3. `parseFeed()` handles Atom and RSS formats and extracts normalized coffee entries.
-4. Results are filtered to recent entries (last ~30 days), sorted by date, and returned.
+4. Entries released in the last 30 days (`RELEASE_WINDOW_DAYS`) are kept, sorted by date, and stored.
 5. Public UI fetches `/api/coffees` and renders the table.
 
 ### Storage modes
@@ -57,7 +57,7 @@ CoffeeRadar is a Next.js app that aggregates recent coffee releases from special
 Site protection is **automatically enabled** when `OWNER_PASSWORD` is set. No separate toggle is needed. When enabled, all public pages and API routes require authentication — visitors are redirected to a login page.
 
 The system uses **defense-in-depth** with three independent auth layers:
-1. **Middleware** (`middleware.ts`) — intercepts all requests, redirects unauthenticated visitors to `/login`, returns 401 for API routes. Wrapped in try/catch so exceptions deny access (fail-closed).
+1. **Middleware** (`src/middleware.ts`) — intercepts all requests, asks for the owner credentials (Basic Auth) on `/owner/*` and `/api/admin/*`, redirects unauthenticated visitors to `/login`, returns 401 for API routes. An owner write (not GET or HEAD) sent from another site gets 403, even with valid credentials, because the browser re-sends Basic Auth credentials on cross-site requests. Wrapped in try/catch so exceptions deny access (fail-closed).
 2. **Server component guard** (`page.tsx`) — checks auth server-side before rendering the home page. Uses `force-dynamic` to prevent static generation from bypassing auth.
 3. **API route guards** (`/api/coffees`, `/api/sources`) — each route independently validates the session cookie before returning data.
 
@@ -93,7 +93,7 @@ There are two tiers of authentication:
 | Can add/remove users | Yes | No |
 | Can be deleted | No (env var) | Yes (from admin panel) |
 
-The owner credentials always work as a fallback login. Site users are stored in the database (Turso) or local file (`data/local-auth.json`).
+The owner credentials always work as a fallback login, even when the database is down, because they are checked before the database. Site users are stored in the database (Turso) or local file (`data/local-auth.json`).
 
 ### Managing users
 
@@ -123,20 +123,28 @@ The owner credentials always work as a fallback login. Site users are stored in 
 ### Owner/Admin (Basic Auth protected)
 
 - `GET /owner/feeds` — Owner feed management UI and site user management.
-- `GET /api/admin/sources` — Source list + health.
+- `GET /api/admin/sources` — Source list, health, failure reasons, and repair cards.
 - `POST /api/admin/sources` — Source actions:
   - `add_from_store` (auto-discover feed URL from store URL)
   - `add`
   - `toggle`
   - `remove`
+  - `rescan_failed` (writes suggestion cards for failed feeds; it never changes the feed list. It starts no new feed after 35 seconds, and a feed starts no new probe after 20 seconds, so one request can take about 50 seconds. The message says how many feeds were not checked yet. Click again to continue. Without Turso, one request checks every failed feed and saves no cards.)
+  - `approve_suggestion`, `dismiss_suggestion`, `delete_dead_source`
+  - `undo_auto_replace` (restores a feed the daily repair replaced and turns automatic repair off for it)
 - `GET /api/admin/sources/csv` — Export source list CSV.
 - `GET/POST /api/admin/site-auth` — List/add/remove site users.
+- `POST /api/admin/refresh` — Runs the same refresh as `/api/cron`. The owner page's Run cron button calls it, because the browser cannot send `CRON_SECRET`.
 
 ### Scheduled refresh
 
 - `GET /api/cron` — Runs feed refresh, writes DB records, and cleans old data.
   - Intended to be called by Vercel cron.
   - Validates bearer token if `CRON_SECRET` is set.
+- `GET /api/cron/triage` — Daily automatic feed repair at 08:00 UTC. Returns 503 if `CRON_SECRET` is not set.
+  - A feed that failed 3 runs in a row gets a replacement feed if one passes validation. The owner page shows an Undo card.
+  - A feed that failed 7 or more runs in a row is turned off if its site looked dead on two checks in a row. The owner page shows a card.
+  - A feed with an automatic-repair card is left alone until the owner dismisses the card.
 
 ---
 
@@ -152,7 +160,7 @@ SESSION_SECRET=          # Random string, min 32 chars (required in production)
 
 # Optional
 SITE_PROTECTION_ENABLED= # Set to "false" to explicitly disable site protection
-CRON_SECRET=             # Protect /api/cron with bearer auth
+CRON_SECRET=             # Bearer auth for /api/cron; required for /api/cron/triage
 NEXT_PUBLIC_TIP_URL=     # https URL for the tip link (owner card can override)
 NEXT_PUBLIC_SUGGEST_EMAIL= # Address behind "Suggest a roaster" on /roasters
 
@@ -194,6 +202,7 @@ Then open `http://localhost:3000`.
 ```bash
 npm test          # Run all tests (single run)
 npm run test:watch  # Watch mode
+npm run test:e2e  # Build, then run the end-to-end tests
 ```
 
 The project uses **Vitest**. See [TEST_PLAN.md](TEST_PLAN.md) for the full test plan, coverage matrix, and manual e2e smoke checklist.
@@ -213,15 +222,29 @@ Current suites in `src/lib/__tests__/`:
 - `heuristics.test.ts` — Coffee type and process heuristics
 - `heuristicsHelpers.test.ts` — Tokenization, noise filtering, and case normalization
 - `db.test.ts` — `chunkedBatchInsert` helper, and `DEDUPE_COFFEES_SQL` against an in-memory SQLite
-- `sourceStore.test.ts` — `initDb` memoization
+- `sourceStore.test.ts` — Source list reads and writes; the database is set up before the first read
+- `dbInit.test.ts` — `ensureDbInit` runs once for parallel callers and retries after a failure; `migrateSchema` ignores only "duplicate column"
 - `siteAuth.test.ts` — `isAuthData` type guard
 - `roasterSummary.test.ts` — Source-to-coffee join, active count, letter grouping
 - `feedTriage.test.ts` — Two-step triage for failed feeds
 - `feedValidator.test.ts` — Feed URL validation
-- `feedSuggestion.test.ts` — Feed replacement suggestions
+- `feedRepair.test.ts` — Repair decisions, candidate selection, bounded runs, Undo
 - `tipUrl.test.ts` — Tip URL validation
 - `tipLink.test.ts` — Tip link gating and admin input validation
 - `tipLinkStore.test.ts` — Tip link settings fallback without Turso
+- `cronTriageRoute.test.ts` — `/api/cron/triage` auth and run
+- `adminSourcesRoute.test.ts` — Rescan options and errors, Undo input checks
+- `feedDiscovery.test.ts` — Quick Add feed discovery and its time limit
+- `loginRoute.test.ts` — Sign-in with the database down
+
+### End-to-end tests
+
+`npm run test:e2e` builds the app and runs `e2e/app.e2e.ts` against `next start`. `e2e/setup.ts` starts:
+
+- `e2e/hrana-server.mjs`, a small libSQL HTTP server on a temporary SQLite file. The app's database client speaks only HTTP, so a file URL does not work.
+- `e2e/mockSites.ts`, three local roaster sites: one working feed, one moved feed, and one dead site.
+
+The tests cover the owner Basic Auth guard and the cross-site write check, visitor login, its error message, and the redirect check (including `/.//host`), the cron routes, the 30-day display window and search, failure reasons, the Run Cron and Rescan buttons and their error messages, automatic repair with Undo, and Quick Add by store URL. They need Node 22 or later (`node:sqlite`) and Playwright with Chromium installed, because Playwright is loaded at run time and is not a project dependency. Setup prints the folder that holds the logs and the database.
 
 ---
 
@@ -245,11 +268,12 @@ npm run start
 
 ## Data retention
 
-The app keeps recent data and prunes stale records:
+Every captured coffee is kept. The site shows only coffees released in the last 30 days:
 
-- Coffee entries older than 30 days are cleaned.
-- Feed result status rows older than 30 days are cleaned.
-- Duplicate coffee entries are deduplicated.
+- A refresh captures entries released in the last 30 days (`RELEASE_WINDOW_DAYS` in `src/lib/constants.ts`).
+- Stored coffees are never deleted for age. `getCoffees()` (`RECENT_COFFEES_SQL`) returns only rows whose ISO release date is inside the window, so the table, search, filters and the roasters page show the same window.
+- A second copy of the same coffee (same name, link and release date) is removed.
+- Feed result status rows not checked in 30 days are cleaned.
 
 This cleanup is run during cron refresh and manual refresh flows.
 
@@ -283,9 +307,10 @@ This cleanup is run during cron refresh and manual refresh flows.
 - `src/app/api/admin/site-auth/route.ts` — Site user management API.
 - `src/app/api/admin/tip-link/route.ts` — Tip link settings API (read and save).
 - `src/app/api/cron/route.ts` — Scheduled refresh endpoint.
+- `src/app/api/cron/triage/route.ts` — Scheduled automatic feed repair endpoint.
 
 ### Auth and security
-- `middleware.ts` — Auth middleware with fail-closed error handling.
+- `src/middleware.ts` — Auth middleware with fail-closed error handling. Next.js loads middleware only from `src/` because the app lives in `src/app`; a file at the repo root is ignored, and `middleware.test.ts` fails if one appears there.
 - `src/lib/authGuard.ts` — Shared auth guard for server components and API routes.
 - `src/lib/session.ts` — HMAC-SHA-256 cookie session management.
 - `src/lib/crypto.ts` — Password hashing (SHA-256 + salt) with constant-time comparison.
@@ -303,7 +328,7 @@ This cleanup is run during cron refresh and manual refresh flows.
 
 ### Data and storage
 - `src/lib/db.ts` — Turso schema and persistence helpers (uses `chunkedBatchInsert`).
-- `src/lib/sourceStore.ts` — Unified source storage abstraction (memoizes `initDb` per process).
+- `src/lib/sourceStore.ts` — Unified source storage abstraction. It calls `ensureDbInit` from `db.ts`, which sets up the schema once per process.
 - `src/lib/sources.ts` — In-memory source/health state.
 - `src/lib/fallback.ts` — Fallback coffee data when feeds are unavailable.
 - `data/sources.json` — Seed source list.
@@ -327,7 +352,7 @@ This cleanup is run during cron refresh and manual refresh flows.
 
 ## Deployment notes
 
-- Project is configured for Vercel cron at `0 6 * * *` (UTC) hitting `/api/cron`.
+- Project is configured for Vercel cron at `0 6 * * *` (UTC) hitting `/api/cron`, and `0 8 * * *` hitting `/api/cron/triage`. The Hobby plan allows each cron to run once a day, at any time within its hour.
 - Ensure environment variables are set in deployment environment (see [Environment variables](#environment-variables)).
 - If using Turso, verify DB URL/token and connectivity before enabling cron.
 - Site protection activates automatically when `OWNER_PASSWORD` is set — no extra toggle needed.

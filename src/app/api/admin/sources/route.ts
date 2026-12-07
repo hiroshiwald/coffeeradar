@@ -1,19 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   hasTurso,
-  upsertFeedSuggestion,
   listFeedSuggestions,
   deleteFeedSuggestion,
 } from "@/lib/db";
 import {
   addOrUpdateMasterSource,
+  getSourceFailures,
   getSourceHealth,
   listMasterSources,
   removeMasterSource,
   toggleMasterSource,
 } from "@/lib/sourceStore";
 import { discoverFeedFromStoreUrl } from "@/lib/feedDiscovery";
-import { triageFailedFeeds, TriageResult } from "@/lib/feedTriage";
+import { REPAIR_BUDGET_MS, runRepair, undoAutoReplace } from "@/lib/feedRepair";
+import { logger } from "@/lib/logger";
 
 function isNonEmptyString(v: unknown): v is string {
   return typeof v === "string" && v.trim().length > 0;
@@ -25,12 +26,15 @@ function isValidUrl(v: unknown): v is string {
 }
 
 export const dynamic = "force-dynamic";
+// rescan_failed runs for up to REPAIR_BUDGET_MS plus one in-flight check.
+export const maxDuration = 60;
 
 export async function GET() {
   const health = await getSourceHealth();
+  const failures = await getSourceFailures();
   const sources = await listMasterSources();
   const suggestions = hasTurso() ? await listFeedSuggestions() : [];
-  return NextResponse.json({ sources, health, suggestions });
+  return NextResponse.json({ sources, health, failures, suggestions });
 }
 
 async function handleAddFromStore(body: Record<string, unknown>) {
@@ -53,31 +57,37 @@ async function handleAddFromStore(body: Record<string, unknown>) {
   return NextResponse.json({ sources, discovery });
 }
 
+// Owner's "Rescan failed feeds": suggestions only, never automatic changes.
+// With Turso the run stops starting feeds after REPAIR_BUDGET_MS, to stay
+// inside the 60-second limit, and each click continues with the least recently
+// checked feeds. Without Turso nothing records which feeds were checked, so a
+// bounded run would repeat the same first feeds; it checks them all instead.
 async function handleRescanFailed() {
-  const health = await getSourceHealth();
-  const all = await listMasterSources();
-  const failed = all.filter((s) => health[s.url] === "error" && s.enabled !== false);
-  const results: TriageResult[] = await triageFailedFeeds(failed);
-
-  if (hasTurso()) {
-    for (const r of results) {
-      await upsertFeedSuggestion({
-        sourceUrl: r.sourceUrl,
-        suggestedFeedUrl: r.discoveredFeedUrl ?? null,
-        suggestedWebsite: r.discoveredWebsite ?? null,
-        preflightOk: r.status === "recommend_add",
-        reason:
-          r.status === "recommend_add"
-            ? "recommend_add"
-            : r.status === "recommend_deletion"
-              ? "site_dead"
-              : "manual_review",
-      });
-    }
+  const deadline = hasTurso() ? Date.now() + REPAIR_BUDGET_MS : Infinity;
+  try {
+    // The page reloads sources and suggestions after every Rescan, so the reply holds only the run.
+    const run = await runRepair({ autoApply: false, minFailures: 1, now: Date.now, deadline });
+    return NextResponse.json(run);
+  } catch (err) {
+    logger.error("[admin/sources] rescan failed", err);
+    const message = err instanceof Error ? err.message : "Unknown error";
+    return NextResponse.json({ error: `Rescan failed: ${message}` }, { status: 500 });
   }
+}
 
+async function handleUndoAutoReplace(body: Record<string, unknown>) {
+  const { currentUrl, originalUrl, name, website } = body;
+  if (!isValidUrl(currentUrl) || !isValidUrl(originalUrl) || !isNonEmptyString(name) || !isValidUrl(website)) {
+    return NextResponse.json({ error: "currentUrl, originalUrl and website must be valid URLs, name must be a non-empty string" }, { status: 400 });
+  }
+  // Equal URLs would restore the feed and then remove it.
+  if (currentUrl === originalUrl) {
+    return NextResponse.json({ error: "currentUrl and originalUrl must differ" }, { status: 400 });
+  }
+  await undoAutoReplace({ currentUrl, originalUrl, name, website });
+  const sources = await listMasterSources();
   const suggestions = hasTurso() ? await listFeedSuggestions() : [];
-  return NextResponse.json({ scanned: failed.length, results, suggestions });
+  return NextResponse.json({ sources, suggestions });
 }
 
 async function handleDeleteDeadSource(body: Record<string, unknown>) {
@@ -170,6 +180,7 @@ export async function POST(request: NextRequest) {
     case "delete_dead_source": return handleDeleteDeadSource(body);
     case "approve_suggestion": return handleApproveSuggestion(body);
     case "dismiss_suggestion": return handleDismissSuggestion(body);
+    case "undo_auto_replace":  return handleUndoAutoReplace(body);
     case "add":                return handleAdd(body);
     case "remove":             return handleRemove(body);
     case "toggle":             return handleToggle(body);

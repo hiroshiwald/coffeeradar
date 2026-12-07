@@ -19,6 +19,31 @@ export interface CoffeeEntry {
   isMerch: boolean;
 }
 
+// Why a feed's last run failed and how many runs in a row it has failed.
+export interface FeedFailure {
+  reason: string;
+  count: number;
+}
+
+// What the feed repair runner did with one failed feed. auto_replaced and
+// auto_disabled change the source; "incomplete" means the time budget ran out
+// before the feed was fully checked, so nothing was written for it.
+export type RepairAction =
+  | "recovered"
+  | "auto_replaced"
+  | "auto_disabled"
+  | "recommend_add"
+  | "site_dead"
+  | "manual_review"
+  | "incomplete";
+
+export interface RepairOutcome {
+  sourceUrl: string;
+  name: string;
+  action: RepairAction;
+  newUrl?: string;
+}
+
 export interface SiteUser {
   username: string;
   passwordHash: string;

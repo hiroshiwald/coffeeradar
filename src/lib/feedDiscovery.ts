@@ -1,5 +1,13 @@
 import { XMLParser } from "fast-xml-parser";
 import { logger } from "./logger";
+import { fetchBody } from "./feedValidator";
+
+// A home page can list any number of feed links; try only the first few.
+const MAX_LINKED_FEEDS = 10;
+// Feed <link> tags sit in <head>. The link regex is quadratic on hostile input
+// (1 MB of "<link " takes about 65 s), so scan only the start of the page:
+// 100,000 characters take under 1 s at worst.
+const MAX_HTML_SCAN_CHARS = 100_000;
 
 const COMMON_FEED_PATHS = [
   "/feed",
@@ -30,25 +38,11 @@ function maybeAbsolute(base: string, link: string): string {
   }
 }
 
+// Each fetch, body included, ends within FEED_TIMEOUT_MS (fetchBody).
 async function fetchText(url: string): Promise<string | null> {
-  try {
-    const res = await fetch(url, {
-      cache: "no-store",
-      headers: {
-        "User-Agent": "CoffeeRadar/1.0",
-        Accept: "text/html,application/xml,application/atom+xml,application/rss+xml,text/xml",
-      },
-      redirect: "follow",
-    });
-    if (!res.ok) {
-      logger.warn("feedDiscovery: non-ok response", { url, status: res.status });
-      return null;
-    }
-    return await res.text();
-  } catch (err) {
-    logger.warn("feedDiscovery: fetch failed", { url, err });
-    return null;
-  }
+  const res = await fetchBody(url);
+  if (res === null || !res.ok) return null;
+  return res.body;
 }
 
 function looksLikeFeed(body: string): boolean {
@@ -79,6 +73,23 @@ function discoverFeedLinksFromHtml(html: string, baseUrl: string): string[] {
   return hrefs;
 }
 
+// Fetches every candidate at once and returns the first valid feed in list
+// order. Each fetch ends within FEED_TIMEOUT_MS, so this step does too.
+async function firstValidFeed(candidates: string[]): Promise<string | null> {
+  const bodies = await Promise.all(candidates.map((url) => fetchText(url)));
+  for (let i = 0; i < candidates.length; i++) {
+    const body = bodies[i];
+    if (body !== null && isValidFeedUrl(candidates[i], body)) return candidates[i];
+  }
+  return null;
+}
+
+/**
+ * Find a store's feed: first the feed links on its home page, then common feed
+ * paths. Three network steps of at most FEED_TIMEOUT_MS each, plus a capped HTML
+ * scan, keep the owner's Quick Add request about 15 seconds at worst, well
+ * inside the 60-second function limit.
+ */
 export async function discoverFeedFromStoreUrl(storeUrl: string): Promise<{
   ok: boolean;
   website: string;
@@ -90,21 +101,16 @@ export async function discoverFeedFromStoreUrl(storeUrl: string): Promise<{
 
   const homeHtml = await fetchText(website);
   if (homeHtml) {
-    const discoveredLinks = discoverFeedLinksFromHtml(homeHtml, website);
-    for (const link of discoveredLinks) {
-      const candidateBody = await fetchText(link);
-      if (candidateBody && isValidFeedUrl(link, candidateBody)) {
-        return { ok: true, website, feedUrl: link, method: "html-autodiscovery", message: `Discovered feed via HTML link: ${link}` };
-      }
+    const links = discoverFeedLinksFromHtml(homeHtml.slice(0, MAX_HTML_SCAN_CHARS), website).slice(0, MAX_LINKED_FEEDS);
+    const linked = await firstValidFeed(links);
+    if (linked) {
+      return { ok: true, website, feedUrl: linked, method: "html-autodiscovery", message: `Discovered feed via HTML link: ${linked}` };
     }
   }
 
-  for (const path of COMMON_FEED_PATHS) {
-    const candidate = maybeAbsolute(`${website}/`, path);
-    const body = await fetchText(candidate);
-    if (body && isValidFeedUrl(candidate, body)) {
-      return { ok: true, website, feedUrl: candidate, method: "common-path", message: `Discovered feed via common path: ${candidate}` };
-    }
+  const common = await firstValidFeed(COMMON_FEED_PATHS.map((path) => maybeAbsolute(`${website}/`, path)));
+  if (common) {
+    return { ok: true, website, feedUrl: common, method: "common-path", message: `Discovered feed via common path: ${common}` };
   }
 
   return {

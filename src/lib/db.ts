@@ -1,6 +1,7 @@
 import { createClient, type Client } from "@libsql/client/web";
-import { CoffeeEntry, FeedSource, SiteUser } from "./types";
+import { CoffeeEntry, FeedFailure, FeedSource, SiteUser } from "./types";
 import seedSources from "../../data/sources.json";
+import { RELEASE_WINDOW_DAYS } from "./constants";
 
 let client: Client | null = null;
 
@@ -82,14 +83,23 @@ async function createSchema(db: Client): Promise<void> {
   await db.batch(SCHEMA_DDL);
 }
 
+// Columns added to feed_results after the table first shipped: conditional-
+// fetch metadata, then why the last fetch failed and how many runs in a row.
+const FEED_RESULTS_COLUMNS: string[] = [
+  "last_modified TEXT",
+  "etag TEXT",
+  "fail_reason TEXT",
+  "fail_count INTEGER NOT NULL DEFAULT 0",
+];
+
 async function migrateSchema(db: Client): Promise<void> {
-  // Add conditional-fetch metadata columns to feed_results.
-  // SQLite has no ADD COLUMN IF NOT EXISTS, so catch duplicate-column errors.
-  for (const col of ["last_modified", "etag"]) {
+  // SQLite has no ADD COLUMN IF NOT EXISTS, so ignore only the error that says
+  // the column is already there. Anything else is a real failure.
+  for (const column of FEED_RESULTS_COLUMNS) {
     try {
-      await db.execute(`ALTER TABLE feed_results ADD COLUMN ${col} TEXT`);
-    } catch {
-      // Column already exists — safe to ignore.
+      await db.execute(`ALTER TABLE feed_results ADD COLUMN ${column}`);
+    } catch (err) {
+      if (!/duplicate column/i.test(String(err))) throw err;
     }
   }
 }
@@ -235,12 +245,24 @@ export async function upsertCoffees(entries: CoffeeEntry[]): Promise<void> {
   );
 }
 
+// Coffees are kept forever; the site shows only those released in the window.
+// `date` holds the feed's ISO publish date. The LIKE guard keeps out rows from
+// older parser versions whose dates are not ISO: compared as text, a date such
+// as "Mon, 01 Dec 2025" sorts above every ISO date and would always show.
+// The cutoff uses the stored format ("2026-11-07T19:42:11.000Z"). datetime()
+// returns "2026-11-07 19:42:11", and "T" sorts above " ", so every row from the
+// cutoff day would pass whatever its time.
+export const RECENT_COFFEES_SQL = `
+    SELECT * FROM coffees
+    WHERE date LIKE '20__-%'
+      AND date >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${RELEASE_WINDOW_DAYS} days')
+    ORDER BY date DESC
+  `;
+
 export async function getCoffees(): Promise<CoffeeEntry[]> {
   const db = getClient();
   if (!db) return [];
-  const result = await db.execute(
-    `SELECT * FROM coffees WHERE created_at >= datetime('now', '-30 days') AND date >= datetime('now', '-30 days') ORDER BY created_at DESC`
-  );
+  const result = await db.execute(RECENT_COFFEES_SQL);
   return result.rows.map((row) => ({
     id: String(row.id),
     roaster: String(row.roaster),
@@ -279,15 +301,6 @@ export async function getFeedHealth(): Promise<{ healthy: number; failed: number
   };
 }
 
-export async function cleanOldEntries(): Promise<number> {
-  const db = getClient();
-  if (!db) return 0;
-  const result = await db.execute(
-    `DELETE FROM coffees WHERE created_at < datetime('now', '-30 days') OR date < datetime('now', '-30 days') OR date NOT LIKE '20__-%'`
-  );
-  return result.rowsAffected;
-}
-
 export async function cleanOldFeedResults(): Promise<number> {
   const db = getClient();
   if (!db) return 0;
@@ -295,10 +308,13 @@ export async function cleanOldFeedResults(): Promise<number> {
   return result.rowsAffected;
 }
 
+// Coffee rows are never deleted for age. This statement removes only a second
+// copy of the same coffee (same name, link and release date).
+//
 // Grouping deliberately omits `roaster`. The roaster name is hashed into every
 // coffee id (see buildStableId in feedParser.ts), so renaming a source gives its
 // coffees new ids. They insert as new rows and the old rows survive, leaving the
-// same coffee listed twice under two names until it ages out. Grouping on
+// same coffee listed twice under two names. Grouping on
 // coffee+link+date lets the next cleanup run remove the stale row.
 //
 // This is safe only because `link` is roaster-specific, which resolveLink() in
@@ -324,26 +340,42 @@ export async function cleanDuplicateCoffees(): Promise<number> {
   return result.rowsAffected;
 }
 
-export async function cleanOldData(): Promise<{ coffees: number; feedResults: number; duplicateCoffees: number }> {
-  const [coffees, feedResults, duplicateCoffees] = await Promise.all([
-    cleanOldEntries(),
+export async function cleanOldData(): Promise<{ feedResults: number; duplicateCoffees: number }> {
+  const [feedResults, duplicateCoffees] = await Promise.all([
     cleanOldFeedResults(),
     cleanDuplicateCoffees(),
   ]);
-  return { coffees, feedResults, duplicateCoffees };
+  return { feedResults, duplicateCoffees };
 }
 
+// One row per feed URL. fail_count counts consecutive failed runs and resets
+// on success. A 304 reply carries no validators, so the stored ETag and
+// Last-Modified are kept unless the reply sends new ones.
+export const SAVE_FEED_RESULT_SQL = `
+    INSERT INTO feed_results (url, status, last_checked, last_modified, etag, fail_reason, fail_count)
+    VALUES (?, ?, datetime('now'), ?, ?, ?, CASE WHEN ? = 'error' THEN 1 ELSE 0 END)
+    ON CONFLICT(url) DO UPDATE SET
+      status = excluded.status,
+      last_checked = excluded.last_checked,
+      last_modified = COALESCE(excluded.last_modified, feed_results.last_modified),
+      etag = COALESCE(excluded.etag, feed_results.etag),
+      fail_reason = excluded.fail_reason,
+      fail_count = CASE WHEN excluded.status = 'error' THEN feed_results.fail_count + 1 ELSE 0 END
+  `;
+
 export async function saveFeedResults(
-  results: { url: string; status: string; lastModified?: string; etag?: string }[],
+  results: { url: string; status: string; failReason?: string; lastModified?: string; etag?: string }[],
 ): Promise<void> {
   const db = getClient();
   if (!db || results.length === 0) return;
-  await chunkedBatchInsert(
-    db,
-    `INSERT OR REPLACE INTO feed_results (url, status, last_checked, last_modified, etag) VALUES (?, ?, datetime('now'), ?, ?)`,
-    results,
-    (r) => [r.url, r.status, r.lastModified ?? null, r.etag ?? null],
-  );
+  await chunkedBatchInsert(db, SAVE_FEED_RESULT_SQL, results, (r) => [
+    r.url,
+    r.status,
+    r.lastModified ?? null,
+    r.etag ?? null,
+    r.failReason ?? null,
+    r.status,
+  ]);
 }
 
 export async function getFeedResults(): Promise<Record<string, string>> {
@@ -353,6 +385,20 @@ export async function getFeedResults(): Promise<Record<string, string>> {
   const map: Record<string, string> = {};
   for (const row of result.rows) {
     map[String(row.url)] = String(row.status);
+  }
+  return map;
+}
+
+// Feeds whose last run failed, with the reason and the consecutive-failure count.
+export async function getFeedFailures(): Promise<Record<string, FeedFailure>> {
+  const db = getClient();
+  if (!db) return {};
+  const result = await db.execute(
+    `SELECT url, fail_reason, fail_count FROM feed_results WHERE status = 'error'`,
+  );
+  const map: Record<string, FeedFailure> = {};
+  for (const row of result.rows) {
+    map[String(row.url)] = { reason: String(row.fail_reason ?? "unknown"), count: Number(row.fail_count ?? 0) };
   }
   return map;
 }

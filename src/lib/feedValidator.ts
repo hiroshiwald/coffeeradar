@@ -21,10 +21,20 @@ export interface FeedValidationResult {
   looksLikeCoffee: boolean;
 }
 
-async function fetchWithTimeout(url: string): Promise<Response | null> {
+interface FetchedBody {
+  ok: boolean;
+  status: number;
+  body: string;
+}
+
+// One timeout covers the headers and the body, as in feedFetcher's fetchOne,
+// so a feed that passes here can also be read by the daily refresh. A network
+// error, a timeout or a broken body is a failure of this URL, not of the caller.
+// feedDiscovery uses it too.
+export async function fetchBody(url: string): Promise<FetchedBody | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FEED_TIMEOUT_MS);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), FEED_TIMEOUT_MS);
     const res = await fetch(url, {
       signal: controller.signal,
       cache: "no-store",
@@ -34,18 +44,20 @@ async function fetchWithTimeout(url: string): Promise<Response | null> {
       },
       redirect: "follow",
     });
-    clearTimeout(timer);
-    return res;
+    if (!res.ok) return { ok: false, status: res.status, body: "" };
+    return { ok: true, status: res.status, body: await res.text() };
   } catch (err) {
-    logger.warn("feedValidator: fetch failed", { url, err });
+    logger.warn("fetchBody: fetch failed", { url, err });
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 /**
  * Deeply validate a feed URL: confirm it returns a parseable feed with at
- * least one non-merch coffee entry. Used by the failed-feed rescan flow to
- * decide whether a suggested replacement is worth offering to the admin.
+ * least one non-merch coffee entry. The repair runner uses it to decide whether
+ * a failed feed works again and whether a found replacement is good enough.
  */
 export async function validateFeedUrl(url: string): Promise<FeedValidationResult> {
   const base: Omit<FeedValidationResult, "ok" | "reason"> = {
@@ -54,11 +66,11 @@ export async function validateFeedUrl(url: string): Promise<FeedValidationResult
     looksLikeCoffee: false,
   };
 
-  const res = await fetchWithTimeout(url);
+  const res = await fetchBody(url);
   if (!res) return { ...base, ok: false, reason: "fetch_failed" };
   if (!res.ok) return { ...base, ok: false, reason: "http_error", status: res.status };
 
-  const body = (await res.text()).trim();
+  const body = res.body.trim();
   if (!body) return { ...base, ok: false, reason: "empty_body", status: res.status };
 
   const sample = body.slice(0, 5000).toLowerCase();

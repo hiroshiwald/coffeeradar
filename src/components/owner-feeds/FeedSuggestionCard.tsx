@@ -1,12 +1,20 @@
 import { FeedSource, FeedSuggestion } from "@/lib/types";
-import { RecommendAddCard, RecommendDeletionCard, ManualReviewCard, LegacySuggestionCard } from "./SuggestionCards";
+import {
+  AutoDisabledCard,
+  AutoReplacedCard,
+  LegacySuggestionCard,
+  ManualReviewCard,
+  OwnerKeptCard,
+  RecommendAddCard,
+  RecommendDeletionCard,
+} from "./SuggestionCards";
 
 interface FeedSuggestionCardProps {
   suggestion: FeedSuggestion;
   source: FeedSource;
   busy: boolean;
   doAction: (action: string, payload: Record<string, string>) => Promise<void>;
-  onDismiss: () => void;
+  onDismiss: () => Promise<void>;
   fetchSources: () => Promise<void>;
 }
 
@@ -29,11 +37,26 @@ export function FeedSuggestionCard({
       `The site at ${source.website} appears to be dead. Delete this source permanently?`,
     );
     if (!confirmed) return;
+    // The response carries the updated suggestions, so no separate dismiss.
     await doAction("delete_dead_source", { url: source.url });
-    onDismiss();
   }
 
-  const props = { suggestion, busy, onDismiss, onApprove: handleApprove, onDelete: handleDelete };
+  async function handleUndo() {
+    if (!suggestion.suggestedFeedUrl) return;
+    await doAction("undo_auto_replace", {
+      currentUrl: source.url,
+      originalUrl: suggestion.suggestedFeedUrl,
+      name: source.name,
+      website: suggestion.suggestedWebsite ?? source.website,
+    });
+    await fetchSources();
+  }
+
+  const props = { suggestion, busy, onDismiss, onApprove: handleApprove, onDelete: handleDelete, onUndo: handleUndo };
+
+  if (suggestion.reason === "auto_replaced") return <AutoReplacedCard {...props} />;
+  if (suggestion.reason === "auto_disabled") return <AutoDisabledCard {...props} enabled={source.enabled !== false} />;
+  if (suggestion.reason === "owner_kept") return <OwnerKeptCard {...props} />;
 
   if (suggestion.reason === "recommend_add" && suggestion.preflightOk && suggestion.suggestedFeedUrl) {
     return <RecommendAddCard {...props} />;

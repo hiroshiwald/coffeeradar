@@ -3,6 +3,26 @@
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
+import { safeRedirectPath } from "@/lib/safeRedirect";
+
+// Returns null when the server accepts the sign-in, otherwise the message to show.
+// Never throws, so the form cannot stay stuck on "Signing in...".
+async function signIn(username: string, password: string): Promise<string | null> {
+  try {
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+    if (res.ok) return null;
+    const data = await res.json();
+    if (typeof data?.error === "string") return data.error;
+    return "Invalid credentials.";
+  } catch (err) {
+    console.error("Sign-in failed:", err);
+    return "Sign-in failed: the server did not answer. Try again in a few minutes.";
+  }
+}
 
 function LoginForm() {
   const [username, setUsername] = useState("");
@@ -11,27 +31,21 @@ function LoginForm() {
   const [busy, setBusy] = useState(false);
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirect = searchParams.get("redirect") || "/";
+  const redirect = safeRedirectPath(searchParams.get("redirect"));
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!username || !password) return;
     setBusy(true);
     setError("");
-
-    const res = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password }),
-    });
-
-    if (res.ok) {
+    const message = await signIn(username, password);
+    if (message === null) {
+      // Stay busy while the next page loads, so the form is not sent twice.
       router.push(redirect);
-    } else {
-      const data = await res.json();
-      setError(data.error || "Invalid credentials.");
-      setBusy(false);
+      return;
     }
+    setError(message);
+    setBusy(false);
   }
 
   return (

@@ -4,6 +4,7 @@ import { useOwnerSources } from "@/components/owner-feeds/useOwnerSources";
 import { useOwnerFilters } from "@/components/owner-feeds/useOwnerFilters";
 import { useOwnerActions } from "@/components/owner-feeds/useOwnerActions";
 import { useOwnerCron } from "@/components/owner-feeds/useOwnerCron";
+import { useOwnerRescan } from "@/components/owner-feeds/useOwnerRescan";
 import { useOwnerAuth } from "@/components/owner-feeds/useOwnerAuth";
 import { useOwnerTipLink } from "@/components/owner-feeds/useOwnerTipLink";
 import { OwnerPageHeader } from "@/components/owner-feeds/OwnerPageHeader";
@@ -15,10 +16,11 @@ import { AddFeedForm } from "@/components/owner-feeds/AddFeedForm";
 import { SourceList } from "@/components/owner-feeds/SourceList";
 
 export default function OwnerFeedsPage() {
-  const { sources, health, loading, suggestionsByUrl, setSources, setSuggestions, fetchSources } = useOwnerSources();
+  const { sources, health, failures, loading, suggestionsByUrl, setSources, setSuggestions, fetchSources } = useOwnerSources();
   const filters = useOwnerFilters(sources, health);
   const actions = useOwnerActions({ setSources, setSuggestions });
-  const cron = useOwnerCron({ setSuggestions, fetchSources, setStatusMessage: actions.setStatusMessage });
+  const cron = useOwnerCron({ fetchSources, setStatusMessage: actions.setStatusMessage });
+  const rescan = useOwnerRescan({ fetchSources, setStatusMessage: actions.setStatusMessage });
   const auth = useOwnerAuth();
   const tipLink = useOwnerTipLink({ setStatusMessage: actions.setStatusMessage });
 
@@ -46,7 +48,7 @@ export default function OwnerFeedsPage() {
           filterMode={filters.filterMode} onSetFilterMode={filters.setFilterMode}
           sourceCount={sources.length} healthyCount={filters.healthyCount}
           failedCount={filters.failedCount} unknownCount={filters.unknownCount}
-          rescanning={cron.rescanning} busy={actions.busy} onRescanFailed={cron.handleRescanFailed}
+          rescanning={rescan.rescanning} busy={actions.busy} onRescanFailed={rescan.handleRescanFailed}
         />
       )}
       <QuickAddForm busy={actions.busy} doAction={actions.doAction} />
@@ -59,7 +61,7 @@ export default function OwnerFeedsPage() {
         />
       </div>
       <SourceList
-        loading={loading} sources={filters.filtered} health={health}
+        loading={loading} sources={filters.filtered} health={health} failures={failures}
         suggestionsByUrl={suggestionsByUrl} busy={actions.busy}
         doAction={actions.doAction} dismissSuggestion={actions.dismissSuggestion}
         fetchSources={fetchSources}

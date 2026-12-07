@@ -1,16 +1,18 @@
 import { ReactNode } from "react";
-import { FeedSource } from "@/lib/types";
+import { FeedFailure, FeedSource } from "@/lib/types";
+import { describeFailure } from "@/lib/feedFilters";
 
 interface FeedSourceItemProps {
   source: FeedSource;
   status: string;
+  failure?: FeedFailure;
   busy: boolean;
   onToggle: () => void;
   onRemove: () => void;
   children?: ReactNode;
 }
 
-export function FeedSourceItem({ source, status, busy, onToggle, onRemove, children }: FeedSourceItemProps) {
+export function FeedSourceItem({ source, status, failure, busy, onToggle, onRemove, children }: FeedSourceItemProps) {
   return (
     <div className={`${source.enabled === false ? "opacity-50" : ""}`}>
       {/* Below sm the name and URL take a second line, so they get the full width. */}
@@ -22,6 +24,9 @@ export function FeedSourceItem({ source, status, busy, onToggle, onRemove, child
         <div className="min-w-0 basis-full order-last sm:flex-1 sm:order-none">
           <p className="text-sm font-medium truncate">{source.name}</p>
           <p className="text-xs text-gray-400 dark:text-gray-500 truncate">{source.url}</p>
+          {status === "error" && failure && (
+            <p className="text-xs text-red-600 dark:text-red-400">{describeFailure(failure)}</p>
+          )}
         </div>
         <a href={source.website} target="_blank" rel="noopener noreferrer" className="ml-auto py-2 text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition flex-shrink-0">Visit</a>
         <button onClick={onRemove} disabled={busy} className="py-2 text-xs text-red-400 hover:text-red-600 transition flex-shrink-0">Remove</button>

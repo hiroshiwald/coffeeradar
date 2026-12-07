@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateSiteUser } from "@/lib/siteAuthStore";
 import { createSessionCookie } from "@/lib/session";
+import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Username and password must be non-empty strings." }, { status: 400 });
   }
 
-  const valid = await validateSiteUser(username, password);
+  let valid: boolean;
+  try {
+    valid = await validateSiteUser(username, password);
+  } catch (err) {
+    logger.error("[auth/login] could not check the user", err);
+    return NextResponse.json({ error: "Sign-in is not available right now. Try again in a few minutes." }, { status: 503 });
+  }
   if (!valid) {
     return NextResponse.json({ error: "Invalid credentials." }, { status: 401 });
   }
