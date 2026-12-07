@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
+import { safeRedirectPath } from "@/lib/safeRedirect";
 
 function LoginForm() {
   const [username, setUsername] = useState("");
@@ -11,7 +12,7 @@ function LoginForm() {
   const [busy, setBusy] = useState(false);
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirect = searchParams.get("redirect") || "/";
+  const redirect = safeRedirectPath(searchParams.get("redirect"));
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

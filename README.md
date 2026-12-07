@@ -57,7 +57,7 @@ CoffeeRadar is a Next.js app that aggregates recent coffee releases from special
 Site protection is **automatically enabled** when `OWNER_PASSWORD` is set. No separate toggle is needed. When enabled, all public pages and API routes require authentication — visitors are redirected to a login page.
 
 The system uses **defense-in-depth** with three independent auth layers:
-1. **Middleware** (`middleware.ts`) — intercepts all requests, redirects unauthenticated visitors to `/login`, returns 401 for API routes. Wrapped in try/catch so exceptions deny access (fail-closed).
+1. **Middleware** (`src/middleware.ts`) — intercepts all requests, asks for the owner credentials (Basic Auth) on `/owner/*` and `/api/admin/*`, redirects unauthenticated visitors to `/login`, returns 401 for API routes. Wrapped in try/catch so exceptions deny access (fail-closed).
 2. **Server component guard** (`page.tsx`) — checks auth server-side before rendering the home page. Uses `force-dynamic` to prevent static generation from bypassing auth.
 3. **API route guards** (`/api/coffees`, `/api/sources`) — each route independently validates the session cookie before returning data.
 
@@ -285,7 +285,7 @@ This cleanup is run during cron refresh and manual refresh flows.
 - `src/app/api/cron/route.ts` — Scheduled refresh endpoint.
 
 ### Auth and security
-- `middleware.ts` — Auth middleware with fail-closed error handling.
+- `src/middleware.ts` — Auth middleware with fail-closed error handling. Next.js loads middleware only from `src/` because the app lives in `src/app`; a file at the repo root is ignored, and `middleware.test.ts` fails if one appears there.
 - `src/lib/authGuard.ts` — Shared auth guard for server components and API routes.
 - `src/lib/session.ts` — HMAC-SHA-256 cookie session management.
 - `src/lib/crypto.ts` — Password hashing (SHA-256 + salt) with constant-time comparison.

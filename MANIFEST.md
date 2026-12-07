@@ -72,7 +72,7 @@
 | `src/components/owner-feeds/useOwnerTipLink.ts` | Tip link settings state, optimistic toggle, save hook | `useOwnerTipLink()` |
 | `src/components/ThemeToggle.tsx` | Dark/light mode toggle | Client component |
 | `src/hooks/useCoffeeData.ts` | Data fetching hook for `/api/coffees` | `useCoffeeData()` |
-| `middleware.ts` | Route protection — redirects unauthenticated users, 401 for API | Next.js middleware |
+| `src/middleware.ts` | Route protection — Basic Auth for `/owner` and `/api/admin`, redirects unauthenticated users, 401 for API | Next.js middleware |
 | `data/sources.json` | Seed list of curated coffee roaster feed URLs | JSON data |
 
 ## Invariants
@@ -131,5 +131,6 @@
 - Vercel cron → `GET /api/cron` (scheduled daily at 06:00 UTC)
 
 **Middleware**
-- `middleware.ts` intercepts all routes except `/login`, `/api/auth/*`, and static assets
+- `src/middleware.ts` intercepts all routes except `/login`, `/api/auth/*`, `/api/cron*`, and static assets
+- `/owner/*` and `/api/admin/*` have no other guard: the route handlers do not check the caller. The file must stay in `src/`, because Next.js ignores a root-level `middleware.ts` when the app lives in `src/app`
 - Delegates to `session.validateSessionCookie()` and `siteAuthStore`
