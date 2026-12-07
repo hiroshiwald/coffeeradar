@@ -90,12 +90,16 @@ function fetchFailure(err: unknown): string {
 // The timeout signal is never cleared, so it also ends the callers' later body
 // reads. That keeps every fetch, body included, inside FEED_TIMEOUT_MS, which
 // the repair runner's time budget assumes. A probe is two fetches (HEAD, then GET).
-async function safeFetch(url: string, method: "GET" | "HEAD" = "GET"): Promise<FetchOutcome> {
+async function safeFetch(
+  url: string,
+  method: "GET" | "HEAD" = "GET",
+  redirect: RequestRedirect = "follow",
+): Promise<FetchOutcome> {
   try {
     const res = await fetch(url, {
       method,
       headers: DEFAULT_HEADERS,
-      redirect: "follow",
+      redirect,
       signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
       cache: "no-store",
     });
@@ -139,11 +143,13 @@ function sameRegistrableDomain(a: string, b: string): boolean {
 // "dead" can lead to deletion and to an automatic turn-off, so it needs strong
 // evidence. "blocked" means the site may be up but did not show us its home
 // page: slow, an error page, bot protection, or a move to another domain.
+// "alive" means the feeds are worth probing.
 type SiteVerdict = "alive" | "dead" | "blocked";
 
 interface SiteCheckResult {
   verdict: SiteVerdict;
-  // "ok" when alive, otherwise why not, for example "timeout" or "http_503".
+  // "ok" when the home page loaded, otherwise why not, for example "http_403",
+  // "timeout" or "http_503".
   reason: string;
   rootStatus?: number;
   rootFinalHost?: string;
@@ -152,6 +158,8 @@ interface SiteCheckResult {
 
 const DEAD_FETCH_FAILURES = new Set(["dns_not_found", "connection_refused"]);
 const DEAD_STATUSES = new Set([404, 410]);
+// The site is up but refuses this page; its feeds may still answer, so they are probed.
+const GATED_STATUSES = new Set([401, 403]);
 
 function finalHostOf(res: Response, rootUrl: string): string {
   try {
@@ -161,17 +169,39 @@ function finalHostOf(res: Response, rootUrl: string): string {
   }
 }
 
+function verdictForFailure(failure: string | null): SiteCheckResult {
+  const reason = failure ?? "network_error";
+  return { verdict: DEAD_FETCH_FAILURES.has(reason) ? "dead" : "blocked", reason };
+}
+
+// The followed fetch can fail on a redirect target on another domain, which
+// says nothing about the roaster. Ask the home page again without following
+// redirects: only a failure of the roaster's own host counts as dead. This
+// adds one fetch, and only on the dead path.
+async function confirmDead(rootUrl: string): Promise<SiteCheckResult> {
+  const { response, failure } = await safeFetch(rootUrl, "GET", "manual");
+  if (!response) return verdictForFailure(failure);
+  const redirected = response.status >= 300 && response.status < 400;
+  return {
+    verdict: "blocked",
+    reason: redirected ? "redirect_target_failed" : "network_error",
+    rootStatus: response.status,
+  };
+}
+
 /**
  * Dead: the domain does not exist, the server refuses connections, or the
- * home page answers 404 or 410. Anything else that is not a 2xx page on the
- * same domain is "blocked". Bot protection answers 403, 429 or 503 to server
- * IPs while the site works in a browser.
+ * home page answers 404 or 410. 401 and 403 count as alive, so the feeds are
+ * still probed. Anything else that is not a 2xx page on the same domain is
+ * "blocked". Bot protection answers 403, 429 or 503 to server IPs while the
+ * site works in a browser.
  */
 async function checkSite(rootUrl: string): Promise<SiteCheckResult> {
   const { response, failure } = await safeFetch(rootUrl, "GET");
   if (!response) {
-    const reason = failure ?? "network_error";
-    return { verdict: DEAD_FETCH_FAILURES.has(reason) ? "dead" : "blocked", reason };
+    const result = verdictForFailure(failure);
+    if (result.verdict === "dead") return confirmDead(rootUrl);
+    return result;
   }
 
   const status = response.status;
@@ -181,6 +211,7 @@ async function checkSite(rootUrl: string): Promise<SiteCheckResult> {
     return { verdict: "blocked", reason: "redirected_offsite", ...found };
   }
   if (DEAD_STATUSES.has(status)) return { verdict: "dead", reason: `http_${status}`, ...found };
+  if (GATED_STATUSES.has(status)) return { verdict: "alive", reason: `http_${status}`, ...found };
   if (!response.ok) return { verdict: "blocked", reason: `http_${status}`, ...found };
 
   const html = await response.text().catch(() => "");

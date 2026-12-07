@@ -154,7 +154,7 @@ describe("triageFailedFeed — step 1 (site check)", () => {
   });
 
   // Bot protection answers these to server IPs while the site works in a browser.
-  it.each([503, 500, 429, 403, 401, 451, 430])("asks for manual review, not deletion, when root returns %i", async (status) => {
+  it.each([503, 500, 429, 451, 430])("asks for manual review, not deletion, when root returns %i", async (status) => {
     const { fn, calls } = makeFetch({
       "https://ex.com": { status, body: "<html><title>Just a moment...</title></html>" },
     });
@@ -165,6 +165,47 @@ describe("triageFailedFeed — step 1 (site check)", () => {
     expect(r.siteCheck).toBe(`http_${status}`);
     expect(r.diagnostics.siteAlive).toBe(false);
     expect(calls).toHaveLength(1);
+  });
+
+  it.each([401, 403])("still probes for a feed when root returns %i", async (status) => {
+    const { fn } = makeFetch({
+      "https://ex.com": { status },
+      "https://ex.com/collections/all.atom": {
+        GET: { status: 200, body: COFFEE_ATOM, headers: { "content-type": "application/atom+xml" } },
+        HEAD: { status: 200, headers: { "content-type": "application/atom+xml" } },
+      },
+    });
+    globalThis.fetch = fn as unknown as typeof fetch;
+
+    const r = await triageFailedFeed(src());
+    expect(r.status).toBe("recommend_add");
+    expect(r.discoveredFeedUrl).toBe("https://ex.com/collections/all.atom");
+    expect(r.siteCheck).toBe(`http_${status}`);
+  });
+
+  it("keeps the 401 reason when the probe finds no feed", async () => {
+    const { fn } = makeFetch({ "https://ex.com": { status: 401 } });
+    globalThis.fetch = fn as unknown as typeof fetch;
+
+    const r = await triageFailedFeed(src());
+    expect(r.status).toBe("manual_review");
+    expect(r.siteCheck).toBe("http_401");
+  });
+
+  // The followed fetch fails on the redirect target; the home page itself answers.
+  it.each([
+    ["redirect_target_failed", 301, "ENOTFOUND"],
+    ["redirect_target_failed", 302, "ECONNREFUSED"],
+    ["network_error", 200, "ECONNREFUSED"],
+  ])("asks for manual review (%s) when the home page answers %i without following redirects", async (siteCheck, status, code) => {
+    globalThis.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.redirect !== "manual") fetchError(code)();
+      return { ok: false, status, url: "https://ex.com", headers: { get: () => "https://moved.example/" }, text: async () => "" };
+    }) as unknown as typeof fetch;
+
+    const r = await triageFailedFeed(src());
+    expect(r.status).toBe("manual_review");
+    expect(r.siteCheck).toBe(siteCheck);
   });
 
   it("asks for manual review, not deletion, when root redirects to another domain", async () => {

@@ -107,12 +107,11 @@ export function RecommendDeletionCard({ suggestion, website, busy, onDismiss, on
   );
 }
 
-// Cards from before site_check was stored were written only for sites whose home page loaded.
 export function ManualReviewCard({ suggestion, website, busy, onDismiss }: SuggestionCardProps) {
   return (
     <div className="mx-4 mb-3 p-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40">
       <p className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Manual review needed</p>
-      <p className="text-xs text-gray-600 dark:text-gray-400">{describeSiteCheck(suggestion.siteCheck ?? "ok")}</p>
+      <p className="text-xs text-gray-600 dark:text-gray-400">{describeSiteCheck(suggestion.siteCheck)}</p>
       <UrlLink label="Site:" url={website} />
       <div className="flex gap-2 mt-2">
         <button onClick={onDismiss} disabled={busy} className="px-3 py-1 rounded-md bg-gray-200 dark:bg-gray-700 text-xs">Dismiss</button>

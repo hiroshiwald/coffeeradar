@@ -56,6 +56,15 @@ describe("describeSiteCheck", () => {
     expect(describeSiteCheck("http_503")).toBe("The site answered with an error (HTTP 503). It may be down for a while, or it may block automated checks.");
   });
 
+  it("uses the own text of a dead status before the general HTTP text", () => {
+    expect(describeSiteCheck("http_404")).toBe("The home page is missing (HTTP 404).");
+    expect(describeSiteCheck("http_401")).toBe("The home page asks for a password (HTTP 401). The store may be closed to the public.");
+  });
+
+  it("shows an unknown reason as it is", () => {
+    expect(describeSiteCheck("something_new")).toBe("something_new");
+  });
+
   it("says when no reason was recorded", () => {
     expect(describeSiteCheck(null)).toBe("The reason was not recorded.");
   });

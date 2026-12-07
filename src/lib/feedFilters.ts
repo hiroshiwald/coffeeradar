@@ -24,6 +24,8 @@ const SITE_CHECK_TEXT: Record<string, string> = {
   timeout: `The site did not answer within ${FEED_TIMEOUT_MS / 1000} seconds. It may be slow, or it may block automated checks.`,
   network_error: "The connection failed, for example on a security certificate. The site may still work in a browser.",
   redirected_offsite: "The home page sends visitors to a different domain. The roaster may have moved or closed.",
+  redirect_target_failed: "The home page redirects to an address that does not answer. The roaster may have moved or closed.",
+  http_401: "The home page asks for a password (HTTP 401). The store may be closed to the public.",
   bad_url: "The feed's address is not a valid web address.",
 };
 

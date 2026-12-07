@@ -99,7 +99,7 @@ const ADDED_COLUMNS: Array<[table: string, column: string]> = [
 // timeout or offsite redirect as dead, so they are wrong for many live sites,
 // and the next dead check would count them for the automatic turn-off. Removing
 // them puts those feeds first in the repair queue to be checked again.
-export const DELETE_UNPROVEN_DEAD_CARDS_SQL =
+const DELETE_UNPROVEN_DEAD_CARDS_SQL =
   "DELETE FROM feed_suggestions WHERE reason = 'site_dead' AND site_check IS NULL";
 
 async function migrateSchema(db: Client): Promise<void> {
@@ -457,6 +457,8 @@ export async function upsertFeedSuggestion(s: {
 }): Promise<void> {
   const db = getClient();
   if (!db) return;
+  // site_check is a migrated column, so the migration must have run.
+  await ensureDbInit();
   await db.execute({
     sql: `INSERT OR REPLACE INTO feed_suggestions
           (source_url, suggested_feed_url, suggested_website, preflight_ok, reason, site_check, checked_at)
@@ -471,6 +473,8 @@ export async function upsertFeedSuggestion(s: {
 export async function listFeedSuggestions(): Promise<FeedSuggestionRow[]> {
   const db = getClient();
   if (!db) return [];
+  // site_check is a migrated column, so the migration must have run.
+  await ensureDbInit();
   const result = await db.execute(
     `SELECT source_url, suggested_feed_url, suggested_website, preflight_ok, reason, site_check, checked_at FROM feed_suggestions`,
   );

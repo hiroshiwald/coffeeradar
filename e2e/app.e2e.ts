@@ -312,7 +312,7 @@ describe("daily automatic repair (/api/cron/triage)", () => {
   });
 });
 
-// Last, because it writes to the feed list. The found feed is Fresh Roaster's
+// After the steps that read the feed list, because it writes to it. The found feed is Fresh Roaster's
 // own, so the add renames that row; the new name proves the write happened.
 describe("Quick Add by store URL", () => {
   it("finds a store's feed from its address", async () => {

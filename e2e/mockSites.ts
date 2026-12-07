@@ -4,7 +4,9 @@
 //   serves a feed at /collections/all.atom, which triage probes first.
 // - blocked (127.0.0.5): bot protection; every request gets 503 and a
 //   challenge page. The site is up, so it must never count as dead.
-// - dead    (127.0.0.4): a port where nothing listens, so connections are refused.
+// - dead    (127.0.0.4:2): nothing listens, so connections are refused. Port 2 is
+//   below the range the system hands out for port 0 and is not on fetch's
+//   blocked-port list, so no other test server can take it.
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -65,14 +67,7 @@ function route(host: string, path: string, origin: string): { status: number; he
   return { status: 404, headers: HTML_HEADERS, body: "not found" };
 }
 
-// A port that was free a moment ago; nothing listens on it afterwards.
-async function closedPort(host: string): Promise<number> {
-  const probe = http.createServer();
-  await new Promise<void>((resolve) => probe.listen(0, host, resolve));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return port;
-}
+const DEAD_SITE = "http://127.0.0.4:2";
 
 export async function startMockSites(): Promise<MockSites> {
   const server = http.createServer((req, res) => {
@@ -86,7 +81,6 @@ export async function startMockSites(): Promise<MockSites> {
   await new Promise<void>((resolve) => server.listen(0, "0.0.0.0", resolve));
   const port = (server.address() as AddressInfo).port;
   const site = (ip: string) => `http://${ip}:${port}`;
-  const deadSite = `http://127.0.0.4:${await closedPort("127.0.0.4")}`;
   return {
     port,
     fresh: { name: "Fresh Roaster", website: site("127.0.0.2"), feed: `${site("127.0.0.2")}/collections/all.atom` },
@@ -96,7 +90,7 @@ export async function startMockSites(): Promise<MockSites> {
       feed: `${site("127.0.0.3")}/collections/coffee.atom`,
       replacementFeed: `${site("127.0.0.3")}/collections/all.atom`,
     },
-    dead: { name: "Dead Roaster", website: deadSite, feed: `${deadSite}/collections/all.atom` },
+    dead: { name: "Dead Roaster", website: DEAD_SITE, feed: `${DEAD_SITE}/collections/all.atom` },
     blocked: { name: "Blocked Roaster", website: site("127.0.0.5"), feed: `${site("127.0.0.5")}/collections/all.atom` },
     close: () => new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve()))),
   };
