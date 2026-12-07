@@ -296,15 +296,17 @@ describe("daily automatic repair (/api/cron/triage)", () => {
   });
 });
 
-// Last, because it writes to the feed list: the found feed is Fresh Roaster's own.
+// Last, because it writes to the feed list. The found feed is Fresh Roaster's
+// own, so the add renames that row; the new name proves the write happened.
 describe("Quick Add by store URL", () => {
   it("finds a store's feed from its address", async () => {
+    const name = `${sites.fresh.name} Quick Add`;
     const page = await ownerPage();
     const form = page.locator("form").filter({ hasText: "Quick Add by Roaster Store URL" });
-    await form.getByPlaceholder("Roaster name").fill(sites.fresh.name);
+    await form.getByPlaceholder("Roaster name").fill(name);
     await form.getByPlaceholder("Store URL").fill(sites.fresh.website);
     await form.getByRole("button", { name: "Discover + Add" }).click();
     await page.getByText(`Discovered feed via common path: ${sites.fresh.feed}`).waitFor();
-    expect((await sourceByName(sites.fresh.name))?.url).toBe(sites.fresh.feed);
+    expect((await sourceByName(name))?.url).toBe(sites.fresh.feed);
   });
 });

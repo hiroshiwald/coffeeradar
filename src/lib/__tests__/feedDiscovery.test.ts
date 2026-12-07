@@ -48,6 +48,15 @@ describe("discoverFeedFromStoreUrl", () => {
     expect(fetched.filter((url) => /\/f\d+\.xml$/.test(url))).toHaveLength(10);
   });
 
+  it("scans only the start of a huge home page for feed links", async () => {
+    const hostile = "<link ".repeat(200_000);
+    serve({ [STORE]: hostile + `<link type="application/rss+xml" href="/late.xml">`, [`${STORE}/late.xml`]: ATOM });
+    const started = Date.now();
+    const found = await discoverFeedFromStoreUrl(STORE);
+    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(found.ok).toBe(false);
+  });
+
   // The home page and the common paths each take one timeout; the linked feeds
   // step is skipped because the home page never arrives.
   it("gives up on a site that never answers after two timeouts", async () => {

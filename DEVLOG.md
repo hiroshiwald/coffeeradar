@@ -1062,3 +1062,9 @@ An 8-lens adversarial review raised 32 findings; each went to 3 independent skep
 - **Tests**: new `feedDiscovery.test.ts` (4) and `loginRoute.test.ts` (4). E2E: login page with a 502 HTML reply, and Quick Add of a mock store at the end of the suite. `npm test` 382/382, E2E 28/28, build clean.
 - **Docs**: MANIFEST listed `isValidFeedUrl()` for `feedValidator` (the export is `validateFeedUrl()`) and called the login page a server component; both corrected.
 - **Gotcha**: the owner page has two "Roaster name" boxes (Quick Add and Manual Add), so the E2E step scopes its locators to the Quick Add form.
+
+### 2026-12-07 — Review of the sign-in and Quick Add fixes
+- **Changed**: `feedDiscovery` scans only the first 100,000 characters of the home page for feed links (`MAX_HTML_SCAN_CHARS`). The link regex is quadratic on hostile input: a 1 MB page of `<link ` with no `>` took about 65 s of CPU, past the 60-second limit, even though the download ended in time.
+- **Changed**: the E2E Quick Add step uses a new name. The old check read back a row the test setup had already created, so it passed even if Quick Add saved nothing.
+- **Tests**: new unit case with a 1.2 MB hostile page (finishes in under 3 s). `npm test` 383/383, E2E 28/28, build clean.
+- **Not changed, pre-existing**: the app has no `error.tsx`. During a database outage the owner can now sign in, but pages that read the database (the home page reads the tip link settings) show the generic Next.js error page.

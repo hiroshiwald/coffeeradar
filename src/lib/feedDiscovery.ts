@@ -4,6 +4,10 @@ import { fetchBody } from "./feedValidator";
 
 // A home page can list any number of feed links; try only the first few.
 const MAX_LINKED_FEEDS = 10;
+// Feed <link> tags sit in <head>. The link regex is quadratic on hostile input
+// (1 MB of "<link " takes about 65 s), so scan only the start of the page:
+// 100,000 characters take under 1 s at worst.
+const MAX_HTML_SCAN_CHARS = 100_000;
 
 const COMMON_FEED_PATHS = [
   "/feed",
@@ -82,8 +86,9 @@ async function firstValidFeed(candidates: string[]): Promise<string | null> {
 
 /**
  * Find a store's feed: first the feed links on its home page, then common feed
- * paths. Three steps of at most FEED_TIMEOUT_MS each keep the owner's Quick Add
- * request about 15 seconds at worst, well inside the 60-second function limit.
+ * paths. Three network steps of at most FEED_TIMEOUT_MS each, plus a capped HTML
+ * scan, keep the owner's Quick Add request about 15 seconds at worst, well
+ * inside the 60-second function limit.
  */
 export async function discoverFeedFromStoreUrl(storeUrl: string): Promise<{
   ok: boolean;
@@ -96,7 +101,7 @@ export async function discoverFeedFromStoreUrl(storeUrl: string): Promise<{
 
   const homeHtml = await fetchText(website);
   if (homeHtml) {
-    const links = discoverFeedLinksFromHtml(homeHtml, website).slice(0, MAX_LINKED_FEEDS);
+    const links = discoverFeedLinksFromHtml(homeHtml.slice(0, MAX_HTML_SCAN_CHARS), website).slice(0, MAX_LINKED_FEEDS);
     const linked = await firstValidFeed(links);
     if (linked) {
       return { ok: true, website, feedUrl: linked, method: "html-autodiscovery", message: `Discovered feed via HTML link: ${linked}` };
