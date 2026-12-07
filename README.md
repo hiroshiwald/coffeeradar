@@ -202,6 +202,7 @@ Then open `http://localhost:3000`.
 ```bash
 npm test          # Run all tests (single run)
 npm run test:watch  # Watch mode
+npm run test:e2e  # Build, then run the end-to-end tests
 ```
 
 The project uses **Vitest**. See [TEST_PLAN.md](TEST_PLAN.md) for the full test plan, coverage matrix, and manual e2e smoke checklist.
@@ -230,6 +231,16 @@ Current suites in `src/lib/__tests__/`:
 - `tipUrl.test.ts` — Tip URL validation
 - `tipLink.test.ts` — Tip link gating and admin input validation
 - `tipLinkStore.test.ts` — Tip link settings fallback without Turso
+- `cronTriageRoute.test.ts` — `/api/cron/triage` auth and run
+
+### End-to-end tests
+
+`npm run test:e2e` builds the app and runs `e2e/app.e2e.ts` against `next start`. `e2e/setup.ts` starts:
+
+- `e2e/hrana-server.mjs`, a small libSQL HTTP server on a temporary SQLite file. The app's database client speaks only HTTP, so a file URL does not work.
+- `e2e/mockSites.ts`, three local roaster sites: one working feed, one moved feed, and one dead site.
+
+The tests cover the owner Basic Auth guard, visitor login and the redirect check, the cron routes, the 30-day display window and search, failure reasons, the Run Cron and Rescan buttons, and automatic repair with Undo. They need Node 22 or later (`node:sqlite`) and Playwright with Chromium installed, because Playwright is loaded at run time and is not a project dependency. Setup prints the folder that holds the logs and the database.
 
 ---
 
