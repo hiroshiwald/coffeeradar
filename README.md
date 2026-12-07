@@ -131,6 +131,7 @@ The owner credentials always work as a fallback login. Site users are stored in 
   - `remove`
 - `GET /api/admin/sources/csv` — Export source list CSV.
 - `GET/POST /api/admin/site-auth` — List/add/remove site users.
+- `POST /api/admin/refresh` — Runs the same refresh as `/api/cron`. The owner page's Run cron button calls it, because the browser cannot send `CRON_SECRET`.
 
 ### Scheduled refresh
 

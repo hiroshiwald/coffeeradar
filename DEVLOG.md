@@ -990,3 +990,8 @@ An 8-lens adversarial review raised 32 findings; each went to 3 independent skep
 - **Correction to the 2026-09-16 entry**: the move does not "turn on login for every visitor". Visitor login was already enforced inside `page.tsx`, `roasters/page.tsx`, `/api/coffees` and `/api/sources`. The visible changes for a visitor with no session are that `/login` now carries `?redirect=`, and an unknown path redirects to `/login` instead of returning 404.
 - **Effect**: anonymous requests to `/owner/*` and `/api/admin/*` get 401 with a Basic challenge. If `OWNER_USERNAME` or `OWNER_PASSWORD` is missing in an environment, those routes return 503, so the owner area stays closed.
 - **Gotcha**: the middleware file location is a contract with the framework, and no type check or route test catches a wrong location. `middleware.test.ts` asserts the location directly.
+
+### 2026-12-07 — Run cron button: stop depending on CRON_SECRET
+- **Changed**: new `src/lib/refresh.ts` `runRefresh()` holds the refresh that `/api/cron` ran inline. New `POST /api/admin/refresh` calls it behind the owner Basic Auth. `useOwnerCron.ts` calls that route and resets the button in `finally`, so a non-JSON reply no longer leaves it stuck on "Running cron job...". `/api/cron` now logs failures before returning 500.
+- **Why**: the button called `/api/cron` with no bearer token, so it returned 401 whenever `CRON_SECRET` was set. The browser cannot hold that secret.
+- **Tests**: `refresh.test.ts` pins the call order and the summary keys. `npm test` 293/293, `npx tsc --noEmit` clean.

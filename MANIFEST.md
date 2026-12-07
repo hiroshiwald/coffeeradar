@@ -30,6 +30,8 @@
 | `src/lib/noteColors.ts` | Maps tasting note names to Tailwind color classes | `getNoteColor()` |
 | `src/lib/formatters.ts` | Date and text formatting utilities | `timeAgo()`, `formatDate()`, `formatHostname()` |
 | `src/lib/logger.ts` | Console wrapper, silent under test | `logger` |
+| `src/lib/refresh.ts` | One full refresh: fetch, store coffees and feed health, clean up | `runRefresh()` |
+| `src/lib/safeRedirect.ts` | Keeps the `/login?redirect=` target on this site | `safeRedirectPath()` |
 | `src/lib/fallback.ts` | Demo data when feeds are unavailable | `FALLBACK_COFFEES` |
 | `src/app/page.tsx` | Home page — renders coffee table with auth guard | Server component |
 | `src/app/login/page.tsx` | Login page | Server component |
@@ -43,6 +45,7 @@
 | `src/app/api/admin/sources/route.ts` | Admin source management — CRUD, discovery, triage, suggestions; POST dispatches to 8 module-private action handlers | `GET`, `POST` handlers |
 | `src/app/api/admin/sources/csv/route.ts` | Exports source list as CSV | `GET` handler |
 | `src/app/api/admin/site-auth/route.ts` | Admin user management — list, add, remove site users | `GET`, `POST` handlers |
+| `src/app/api/admin/refresh/route.ts` | Owner Run cron button — runs `runRefresh()` behind the owner Basic Auth | `POST` handler |
 | `src/app/api/admin/tip-link/route.ts` | Tip link settings — read and save the toggle and URL | `GET`, `POST` handlers |
 | `src/components/CoffeeTable.tsx` | Main UI orchestrator — data fetching, filtering, rendering | Client component |
 | `src/components/Footer.tsx` | Shared footer — version line, plus the tip line when the page passes a tip URL | Server-safe component |
@@ -108,7 +111,7 @@
 
 **API Routes → Library**
 - `/api/coffees` → `authGuard`, `db` (getCoffees, getFeedHealth), `feedFetcher` (on manual refresh), `fallback`
-- `/api/cron` → `db` (initDb, upsertCoffees, saveFeedHealth, saveFeedResults, cleanOldData), `feedFetcher`
+- `/api/cron`, `/api/admin/refresh` → `refresh` (runRefresh) → `db` (initDb, upsertCoffees, saveFeedHealth, saveFeedResults, cleanOldData), `feedFetcher`
 - `/api/auth/login` → `siteAuthStore` (validateSiteUser), `session` (createSessionCookie)
 - `/api/auth/logout` → `session` (clearSessionCookie)
 - `/api/admin/sources` → `sourceStore`, `db` (getFeedResults), `feedDiscovery`, `feedTriage`, `feedSuggestion`
