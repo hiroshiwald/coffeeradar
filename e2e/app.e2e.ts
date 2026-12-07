@@ -274,4 +274,12 @@ describe("daily automatic repair (/api/cron/triage)", () => {
     const page = await ownerPage();
     await cardFor(page, "Turned off automatically").waitFor();
   });
+
+  it("says the feed is on when it is on under a turned-off card", async () => {
+    // The same state as an owner who turns the feed back on, or a disable write that failed.
+    await db().execute({ sql: "UPDATE feed_sources SET enabled = 1 WHERE url = ?", args: [sites.dead.feed] });
+    const page = await ownerPage();
+    await cardFor(page, "Site looks dead: automatic repair is off for this feed").waitFor();
+    expect(await cardFor(page, "Turned off automatically").count()).toBe(0);
+  });
 });

@@ -1047,3 +1047,10 @@ An 8-lens adversarial review raised 32 findings; each went to 3 independent skep
 - **Docs**: README states the real Rescan limits (no new feed after 35 s, no new probe after 20 s, about 50 s per request, no deadline and no cards without Turso). The owner page says "up to about a minute". TEST_PLAN no longer describes the removed `sourceStore` memo and lists the route tests.
 - **Tests**: 5 new unit cases (earlier find kept or dropped, offered feed only from a `recommend_add` card, disable order, disable skipped when the card write fails, equal Undo URLs). New E2E step: the server runs Rescan but the browser gets a 500; the new card must still appear. Checked by moving the reload into the success branch: that step then fails. `npm test` 374/374, E2E 25/25, build clean.
 - **Not changed**: `feedDiscovery.fetchText` (Quick Add from a store URL) has no fetch timeout. It predates this branch and is outside the repair path.
+
+### 2026-12-07 — Third review round: turned-off card text
+- **Changed**: `AutoDisabledCard` takes `enabled`. A feed that is on under an `auto_disabled` card shows "Site looks dead: automatic repair is off for this feed" and "The feed is on." Before, it always said "Turned off automatically".
+- **Why**: the card is written before the disable, so a failed disable write leaves an enabled feed under the card. The owner can also turn the feed back on. In both cases the old title was false.
+- **Tests**: new E2E step sets the dead feed back on in the database and expects the new title. E2E 26/26, `npm test` 374/374, build clean.
+- **Docs**: README no longer says `sourceStore` memoizes `initDb`.
+- **Not changed, pre-existing**: when Turso is down, `validateSiteUser` throws before it checks the owner credentials, `/api/auth/login` has no try/catch, and the login page leaves the button on "Signing in..." because `res.json()` on a non-JSON reply throws outside a catch. README says "The owner credentials always work as a fallback login", which is not true in that case.

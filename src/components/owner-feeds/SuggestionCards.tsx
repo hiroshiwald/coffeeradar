@@ -25,11 +25,19 @@ export function AutoReplacedCard({ suggestion, busy, onUndo, onDismiss }: Sugges
   );
 }
 
-export function AutoDisabledCard({ busy, onDismiss }: SuggestionCardProps) {
+// The card is written before the feed is turned off, and the owner can turn the
+// feed back on, so the text follows the feed's real state.
+export function AutoDisabledCard({ busy, onDismiss, enabled }: SuggestionCardProps & { enabled: boolean }) {
+  let title = "Turned off automatically";
+  let state = "If you turn the feed back on, automatic repair leaves it alone until you dismiss this card.";
+  if (enabled) {
+    title = "Site looks dead: automatic repair is off for this feed";
+    state = "The feed is on. Automatic repair leaves it alone until you dismiss this card.";
+  }
   return (
     <div className="mx-4 mb-3 p-3 rounded-lg border border-red-200 dark:border-red-800 bg-red-50/60 dark:bg-red-900/10">
-      <p className="text-xs font-medium text-red-800 dark:text-red-300 mb-1">Turned off automatically</p>
-      <p className="text-xs text-gray-600 dark:text-gray-400">The feed failed 7 or more runs in a row, and the site looked dead on the last two checks. If you turn the feed back on, automatic repair leaves it alone until you dismiss this card.</p>
+      <p className="text-xs font-medium text-red-800 dark:text-red-300 mb-1">{title}</p>
+      <p className="text-xs text-gray-600 dark:text-gray-400">The feed failed 7 or more runs in a row, and the site looked dead on the last two checks. {state}</p>
       <div className="flex gap-2 mt-2">
         <button onClick={onDismiss} disabled={busy} className={NEUTRAL_BUTTON}>Dismiss</button>
       </div>

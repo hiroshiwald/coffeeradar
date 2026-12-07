@@ -326,7 +326,7 @@ This cleanup is run during cron refresh and manual refresh flows.
 
 ### Data and storage
 - `src/lib/db.ts` — Turso schema and persistence helpers (uses `chunkedBatchInsert`).
-- `src/lib/sourceStore.ts` — Unified source storage abstraction (memoizes `initDb` per process).
+- `src/lib/sourceStore.ts` — Unified source storage abstraction. It calls `ensureDbInit` from `db.ts`, which sets up the schema once per process.
 - `src/lib/sources.ts` — In-memory source/health state.
 - `src/lib/fallback.ts` — Fallback coffee data when feeds are unavailable.
 - `data/sources.json` — Seed source list.

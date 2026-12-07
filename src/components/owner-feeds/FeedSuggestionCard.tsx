@@ -55,7 +55,7 @@ export function FeedSuggestionCard({
   const props = { suggestion, busy, onDismiss, onApprove: handleApprove, onDelete: handleDelete, onUndo: handleUndo };
 
   if (suggestion.reason === "auto_replaced") return <AutoReplacedCard {...props} />;
-  if (suggestion.reason === "auto_disabled") return <AutoDisabledCard {...props} />;
+  if (suggestion.reason === "auto_disabled") return <AutoDisabledCard {...props} enabled={source.enabled !== false} />;
   if (suggestion.reason === "owner_kept") return <OwnerKeptCard {...props} />;
 
   if (suggestion.reason === "recommend_add" && suggestion.preflightOk && suggestion.suggestedFeedUrl) {
