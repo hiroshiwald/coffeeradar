@@ -3,8 +3,8 @@
 | File | Purpose | Key Exports |
 |------|---------|-------------|
 | `src/lib/types.ts` | Shared TypeScript interfaces for the entire app | `FeedSource`, `CoffeeEntry`, `SiteUser`, `ApiResponse` |
-| `src/lib/constants.ts` | Global configuration constants | `FEED_CONCURRENCY` (25), `FEED_TIMEOUT_MS` (5000) |
-| `src/lib/db.ts` | Turso (libSQL) persistence layer — schema, queries, migrations | `DEDUPE_COFFEES_SQL`, `hasTurso()`, `initDb()`, `getCoffees()`, `getFeedHealth()`, `getFeedSources()`, `upsertCoffees()`, `saveFeedHealth()`, `saveFeedResults()`, `cleanOldData()`, `upsertFeedSource()`, `removeFeedSource()`, `toggleFeedSource()`, `upsertFeedSuggestion()`, `listFeedSuggestions()`, `deleteFeedSuggestion()`, `dbGetSiteUsers()`, `dbGetSiteUserByUsername()`, `dbAddSiteUser()`, `dbRemoveSiteUser()`, `dbGetSettings()`, `dbSetSetting()`, `ensureDbInit()`, `chunkedBatchInsert()` |
+| `src/lib/constants.ts` | Global configuration constants | `FEED_CONCURRENCY` (25), `FEED_TIMEOUT_MS` (5000), `RELEASE_WINDOW_DAYS` (30) |
+| `src/lib/db.ts` | Turso (libSQL) persistence layer — schema, queries, migrations | `DEDUPE_COFFEES_SQL`, `RECENT_COFFEES_SQL`, `hasTurso()`, `initDb()`, `getCoffees()`, `getFeedHealth()`, `getFeedSources()`, `upsertCoffees()`, `saveFeedHealth()`, `saveFeedResults()`, `cleanOldData()`, `upsertFeedSource()`, `removeFeedSource()`, `toggleFeedSource()`, `upsertFeedSuggestion()`, `listFeedSuggestions()`, `deleteFeedSuggestion()`, `dbGetSiteUsers()`, `dbGetSiteUserByUsername()`, `dbAddSiteUser()`, `dbRemoveSiteUser()`, `dbGetSettings()`, `dbSetSetting()`, `ensureDbInit()`, `chunkedBatchInsert()` |
 | `src/lib/sources.ts` | In-memory store factory for dev without Turso — closure-based, no module-level mutable state | `createInMemoryStore()`, `InMemoryStore` |
 | `src/lib/sourceStore.ts` | Storage abstraction — delegates to DB or in-memory; owns private singleton store | `listMasterSources()`, `listEnabledMasterSources()`, `addOrUpdateMasterSource()`, `removeMasterSource()`, `toggleMasterSource()`, `getSourceHealth()`, `setSourceHealth()` |
 | `src/lib/feedFilters.ts` | Pure helpers for feed health classification and source filtering | `getHealthStatus()`, `computeHealthCounts()`, `filterSources()` |
@@ -93,7 +93,7 @@
 - `feed_health` is a singleton row (id=1), upserted each refresh
 - `feed_results` is replaced wholesale each cron run (one row per source)
 - `site_users.username` is the primary key (unique)
-- Data retention window is 30 days — older coffees and results are pruned by `cleanOldData()`
+- Coffees are never deleted for age. `getCoffees()` shows only ISO-dated rows released in the last `RELEASE_WINDOW_DAYS` (30). `cleanOldData()` removes duplicate coffees and feed result rows not checked in 30 days
 - Batch inserts are chunked to 50 items to avoid SQL payload limits
 
 **Feed Processing**

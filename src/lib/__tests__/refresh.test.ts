@@ -8,7 +8,7 @@ vi.mock("../db", () => ({
   saveFeedResults: vi.fn(async () => { calls.push("saveFeedResults"); }),
   cleanOldData: vi.fn(async () => {
     calls.push("cleanOldData");
-    return { coffees: 0, feedResults: 2, duplicateCoffees: 3 };
+    return { feedResults: 2, duplicateCoffees: 3 };
   }),
 }));
 vi.mock("../feedFetcher", () => ({

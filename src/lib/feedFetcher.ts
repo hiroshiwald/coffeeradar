@@ -1,7 +1,7 @@
 import { CoffeeEntry } from "./types";
 import { parseFeed } from "./feedParser";
 import { listEnabledMasterSources } from "./sourceStore";
-import { FEED_CONCURRENCY, FEED_TIMEOUT_MS } from "./constants";
+import { FEED_CONCURRENCY, FEED_TIMEOUT_MS, RELEASE_WINDOW_DAYS } from "./constants";
 import { logger } from "./logger";
 import { hasTurso, getFeedHttpMeta, type FeedHttpMeta } from "./db";
 
@@ -114,10 +114,11 @@ async function loadHttpMeta(): Promise<Record<string, FeedHttpMeta>> {
   }
 }
 
-// Entries dated within the last 30 days, newest first. Undated entries drop.
+// Entries released within the window, newest first. Undated entries drop.
+// This decides what a refresh captures; stored rows are never aged out.
 function recentNewestFirst(entries: CoffeeEntry[]): CoffeeEntry[] {
   const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - 30);
+  cutoff.setDate(cutoff.getDate() - RELEASE_WINDOW_DAYS);
   return entries
     .filter((entry) => {
       const d = new Date(entry.date).getTime();

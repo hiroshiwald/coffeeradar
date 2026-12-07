@@ -7,7 +7,6 @@ export interface RefreshSummary {
   healthy: number;
   failed: number;
   total: number;
-  cleanedCoffees: number;
   cleanedFeedResults: number;
   cleanedDuplicateCoffees: number;
 }
@@ -27,7 +26,6 @@ export async function runRefresh(): Promise<RefreshSummary> {
     healthy,
     failed,
     total,
-    cleanedCoffees: cleaned.coffees,
     cleanedFeedResults: cleaned.feedResults,
     cleanedDuplicateCoffees: cleaned.duplicateCoffees,
   };

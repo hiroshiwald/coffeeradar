@@ -1,6 +1,7 @@
 import { createClient, type Client } from "@libsql/client/web";
 import { CoffeeEntry, FeedSource, SiteUser } from "./types";
 import seedSources from "../../data/sources.json";
+import { RELEASE_WINDOW_DAYS } from "./constants";
 
 let client: Client | null = null;
 
@@ -235,12 +236,21 @@ export async function upsertCoffees(entries: CoffeeEntry[]): Promise<void> {
   );
 }
 
+// Coffees are kept forever; the site shows only those released in the window.
+// `date` holds the feed's ISO publish date. The LIKE guard keeps out rows from
+// older parser versions whose dates are not ISO: compared as text, a date such
+// as "Mon, 01 Dec 2025" sorts above every ISO date and would always show.
+export const RECENT_COFFEES_SQL = `
+    SELECT * FROM coffees
+    WHERE date LIKE '20__-%'
+      AND date >= datetime('now', '-${RELEASE_WINDOW_DAYS} days')
+    ORDER BY date DESC
+  `;
+
 export async function getCoffees(): Promise<CoffeeEntry[]> {
   const db = getClient();
   if (!db) return [];
-  const result = await db.execute(
-    `SELECT * FROM coffees WHERE created_at >= datetime('now', '-30 days') AND date >= datetime('now', '-30 days') ORDER BY created_at DESC`
-  );
+  const result = await db.execute(RECENT_COFFEES_SQL);
   return result.rows.map((row) => ({
     id: String(row.id),
     roaster: String(row.roaster),
@@ -279,15 +289,6 @@ export async function getFeedHealth(): Promise<{ healthy: number; failed: number
   };
 }
 
-export async function cleanOldEntries(): Promise<number> {
-  const db = getClient();
-  if (!db) return 0;
-  const result = await db.execute(
-    `DELETE FROM coffees WHERE created_at < datetime('now', '-30 days') OR date < datetime('now', '-30 days') OR date NOT LIKE '20__-%'`
-  );
-  return result.rowsAffected;
-}
-
 export async function cleanOldFeedResults(): Promise<number> {
   const db = getClient();
   if (!db) return 0;
@@ -295,10 +296,13 @@ export async function cleanOldFeedResults(): Promise<number> {
   return result.rowsAffected;
 }
 
+// Coffee rows are never deleted for age. This statement removes only a second
+// copy of the same coffee (same name, link and release date).
+//
 // Grouping deliberately omits `roaster`. The roaster name is hashed into every
 // coffee id (see buildStableId in feedParser.ts), so renaming a source gives its
 // coffees new ids. They insert as new rows and the old rows survive, leaving the
-// same coffee listed twice under two names until it ages out. Grouping on
+// same coffee listed twice under two names. Grouping on
 // coffee+link+date lets the next cleanup run remove the stale row.
 //
 // This is safe only because `link` is roaster-specific, which resolveLink() in
@@ -324,13 +328,12 @@ export async function cleanDuplicateCoffees(): Promise<number> {
   return result.rowsAffected;
 }
 
-export async function cleanOldData(): Promise<{ coffees: number; feedResults: number; duplicateCoffees: number }> {
-  const [coffees, feedResults, duplicateCoffees] = await Promise.all([
-    cleanOldEntries(),
+export async function cleanOldData(): Promise<{ feedResults: number; duplicateCoffees: number }> {
+  const [feedResults, duplicateCoffees] = await Promise.all([
     cleanOldFeedResults(),
     cleanDuplicateCoffees(),
   ]);
-  return { coffees, feedResults, duplicateCoffees };
+  return { feedResults, duplicateCoffees };
 }
 
 export async function saveFeedResults(

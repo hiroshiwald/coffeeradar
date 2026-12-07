@@ -35,7 +35,7 @@ CoffeeRadar is a Next.js app that aggregates recent coffee releases from special
    - in-memory list seeded from `data/sources.json`.
 2. `fetchAllFeeds()` fetches enabled feeds with bounded concurrency.
 3. `parseFeed()` handles Atom and RSS formats and extracts normalized coffee entries.
-4. Results are filtered to recent entries (last ~30 days), sorted by date, and returned.
+4. Entries released in the last 30 days (`RELEASE_WINDOW_DAYS`) are kept, sorted by date, and stored.
 5. Public UI fetches `/api/coffees` and renders the table.
 
 ### Storage modes
@@ -246,11 +246,12 @@ npm run start
 
 ## Data retention
 
-The app keeps recent data and prunes stale records:
+Every captured coffee is kept. The site shows only coffees released in the last 30 days:
 
-- Coffee entries older than 30 days are cleaned.
-- Feed result status rows older than 30 days are cleaned.
-- Duplicate coffee entries are deduplicated.
+- A refresh captures entries released in the last 30 days (`RELEASE_WINDOW_DAYS` in `src/lib/constants.ts`).
+- Stored coffees are never deleted for age. `getCoffees()` (`RECENT_COFFEES_SQL`) returns only rows whose ISO release date is inside the window, so the table, search, filters and the roasters page show the same window.
+- A second copy of the same coffee (same name, link and release date) is removed.
+- Feed result status rows not checked in 30 days are cleaned.
 
 This cleanup is run during cron refresh and manual refresh flows.
 
