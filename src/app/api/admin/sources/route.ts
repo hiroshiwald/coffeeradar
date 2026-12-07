@@ -14,6 +14,7 @@ import {
 } from "@/lib/sourceStore";
 import { discoverFeedFromStoreUrl } from "@/lib/feedDiscovery";
 import { REPAIR_BUDGET_MS, runRepair, undoAutoReplace } from "@/lib/feedRepair";
+import { logger } from "@/lib/logger";
 
 function isNonEmptyString(v: unknown): v is string {
   return typeof v === "string" && v.trim().length > 0;
@@ -57,12 +58,21 @@ async function handleAddFromStore(body: Record<string, unknown>) {
 }
 
 // Owner's "Rescan failed feeds": suggestions only, never automatic changes.
-// Bounded by time; each click continues with the least recently checked feeds.
+// With Turso the run stops starting feeds after REPAIR_BUDGET_MS, to stay
+// inside the 60-second limit, and each click continues with the least recently
+// checked feeds. Without Turso nothing records which feeds were checked, so a
+// bounded run would repeat the same first feeds; it checks them all instead.
 async function handleRescanFailed() {
-  const deadline = Date.now() + REPAIR_BUDGET_MS;
-  const run = await runRepair({ autoApply: false, minFailures: 1, shouldStop: () => Date.now() > deadline });
-  const suggestions = hasTurso() ? await listFeedSuggestions() : [];
-  return NextResponse.json({ ...run, suggestions });
+  const deadline = hasTurso() ? Date.now() + REPAIR_BUDGET_MS : Infinity;
+  try {
+    // The page reloads sources and suggestions after every Rescan, so the reply holds only the run.
+    const run = await runRepair({ autoApply: false, minFailures: 1, now: Date.now, deadline });
+    return NextResponse.json(run);
+  } catch (err) {
+    logger.error("[admin/sources] rescan failed", err);
+    const message = err instanceof Error ? err.message : "Unknown error";
+    return NextResponse.json({ error: `Rescan failed: ${message}` }, { status: 500 });
+  }
 }
 
 async function handleUndoAutoReplace(body: Record<string, unknown>) {

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { FeedSource } from "../types";
 import type { FeedSuggestionRow } from "../db";
 import type { TriageResult } from "../feedTriage";
+import type { RepairInputs, RepairOptions } from "../feedRepair";
 
 const mocks = vi.hoisted(() => ({
   triageFailedFeed: vi.fn(),
@@ -35,12 +36,17 @@ vi.mock("../db", () => ({
   saveFeedResults: mocks.saveFeedResults,
 }));
 
-import { decideRepair, selectCandidates, runRepair, undoAutoReplace } from "../feedRepair";
+import { decideRepair, selectCandidates, runRepair, undoAutoReplace, FEED_REPAIR_BUDGET_MS } from "../feedRepair";
 
 const OLD = "https://roaster.example/collections/coffee.atom";
 const NEW = "https://roaster.example/collections/all.atom";
 const SOURCE: FeedSource = { name: "Roaster", url: OLD, website: "https://roaster.example", enabled: true };
-const NEVER = () => false;
+
+// A clock the tests move forward inside mocked triage calls.
+const clock = { t: 0 };
+function opts(over: Partial<RepairOptions> = {}): RepairOptions {
+  return { autoApply: true, minFailures: 1, now: () => clock.t, deadline: 35_000, ...over };
+}
 
 function row(sourceUrl: string, reason: string, checkedAt = "2026-12-01 00:00:00"): FeedSuggestionRow {
   return { sourceUrl, suggestedFeedUrl: null, suggestedWebsite: null, preflightOk: false, reason, checkedAt };
@@ -53,17 +59,24 @@ function triage(status: TriageResult["status"], discoveredFeedUrl?: string): Tri
   };
 }
 
-// One failed source with the given streak; validation passes only for okUrls.
-function setUpStore(failures: number, okUrls: string[], suggestions: FeedSuggestionRow[] = []) {
-  mocks.listMasterSources.mockResolvedValue([SOURCE]);
-  mocks.getSourceHealth.mockResolvedValue({ [OLD]: "error" });
-  mocks.getSourceFailures.mockResolvedValue({ [OLD]: { reason: "http_404", count: failures } });
+// The given sources, all failed with the given streak; validation passes only for okUrls.
+function setUpStore(failures: number, okUrls: string[], suggestions: FeedSuggestionRow[] = [], sources = [SOURCE]) {
+  mocks.listMasterSources.mockResolvedValue(sources);
+  mocks.getSourceHealth.mockResolvedValue(Object.fromEntries(sources.map((s) => [s.url, "error"])));
+  mocks.getSourceFailures.mockResolvedValue(
+    Object.fromEntries(sources.map((s) => [s.url, { reason: "http_404", count: failures }])),
+  );
   mocks.listFeedSuggestions.mockResolvedValue(suggestions);
   mocks.validateFeedUrl.mockImplementation(async (url: string) => ({ ok: okUrls.includes(url) }));
 }
 
+function inputs(over: Partial<RepairInputs>): RepairInputs {
+  return { triage: "manual_review", candidateValid: false, failures: 9, autoApply: true, prevReason: null, ...over };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  clock.t = 0;
   for (const fn of [mocks.addOrUpdateMasterSource, mocks.removeMasterSource, mocks.upsertFeedSuggestion,
     mocks.deleteFeedSuggestion, mocks.saveFeedResults]) {
     fn.mockResolvedValue(undefined);
@@ -72,27 +85,31 @@ beforeEach(() => {
 
 describe("decideRepair", () => {
   it("keeps an unfinished triage as incomplete", () => {
-    expect(decideRepair("incomplete", false, 9, true)).toBe("incomplete");
+    expect(decideRepair(inputs({ triage: "incomplete" }))).toBe("incomplete");
   });
 
   it("sends a replacement that fails validation to manual review", () => {
-    expect(decideRepair("recommend_add", false, 9, true)).toBe("manual_review");
+    expect(decideRepair(inputs({ triage: "recommend_add", candidateValid: false }))).toBe("manual_review");
   });
 
   it("replaces automatically only with autoApply and at least 3 failures", () => {
-    expect(decideRepair("recommend_add", true, 3, true)).toBe("auto_replaced");
-    expect(decideRepair("recommend_add", true, 2, true)).toBe("recommend_add");
-    expect(decideRepair("recommend_add", true, 10, false)).toBe("recommend_add");
+    const add = { triage: "recommend_add" as const, candidateValid: true };
+    expect(decideRepair(inputs({ ...add, failures: 3 }))).toBe("auto_replaced");
+    expect(decideRepair(inputs({ ...add, failures: 2 }))).toBe("recommend_add");
+    expect(decideRepair(inputs({ ...add, failures: 10, autoApply: false }))).toBe("recommend_add");
   });
 
-  it("turns off a dead site only with autoApply and at least 7 failures", () => {
-    expect(decideRepair("recommend_deletion", false, 7, true)).toBe("auto_disabled");
-    expect(decideRepair("recommend_deletion", false, 6, true)).toBe("site_dead");
-    expect(decideRepair("recommend_deletion", false, 10, false)).toBe("site_dead");
+  it("turns off a site only when it looked dead on this check and the one before, after 7 failures", () => {
+    const dead = { triage: "recommend_deletion" as const, prevReason: "site_dead" };
+    expect(decideRepair(inputs({ ...dead, failures: 7 }))).toBe("auto_disabled");
+    expect(decideRepair(inputs({ ...dead, failures: 6 }))).toBe("site_dead");
+    expect(decideRepair(inputs({ ...dead, failures: 10, autoApply: false }))).toBe("site_dead");
+    expect(decideRepair(inputs({ ...dead, failures: 8, prevReason: "manual_review" }))).toBe("site_dead");
+    expect(decideRepair(inputs({ ...dead, failures: 8, prevReason: null }))).toBe("site_dead");
   });
 
   it("sends a live site without a feed to manual review", () => {
-    expect(decideRepair("manual_review", false, 9, true)).toBe("manual_review");
+    expect(decideRepair(inputs({ triage: "manual_review" }))).toBe("manual_review");
   });
 });
 
@@ -124,41 +141,61 @@ describe("selectCandidates", () => {
     expect(selectCandidates([a, b], allFailed, failures, [], 3).map((x) => x.source.url)).toEqual([b.url]);
   });
 
-  it("puts never-checked feeds first, then the least recently checked", () => {
+  it("puts never-checked feeds first, then the least recently checked, with each card's reason", () => {
     const rows = [row(a.url, "manual_review", "2026-12-05 00:00:00"), row(b.url, "site_dead", "2026-12-01 00:00:00")];
     const picked = selectCandidates([a, b, c], allFailed, {}, rows, 1);
-    expect(picked.map((x) => x.source.url)).toEqual([c.url, b.url, a.url]);
+    expect(picked.map((x) => [x.source.url, x.checkedAt, x.prevReason])).toEqual([
+      [c.url, "", null],
+      [b.url, "2026-12-01 00:00:00", "site_dead"],
+      [a.url, "2026-12-05 00:00:00", "manual_review"],
+    ]);
   });
 });
 
-describe("runRepair", () => {
+describe("runRepair outcomes", () => {
   it("marks a feed that works again as healthy and clears its card", async () => {
     setUpStore(5, [OLD]);
-    const run = await runRepair({ autoApply: true, minFailures: 1, shouldStop: NEVER });
+    const run = await runRepair(opts());
     expect(run.outcomes).toEqual([{ sourceUrl: OLD, name: "Roaster", action: "recovered" }]);
     expect(mocks.saveFeedResults).toHaveBeenCalledWith([{ url: OLD, status: "ok" }]);
     expect(mocks.deleteFeedSuggestion).toHaveBeenCalledWith(OLD);
     expect(mocks.triageFailedFeed).not.toHaveBeenCalled();
   });
 
-  it("replaces the feed automatically and keeps the original for Undo", async () => {
+  it("replaces the feed automatically, writing the Undo card first", async () => {
     setUpStore(3, [NEW]);
     mocks.triageFailedFeed.mockResolvedValue(triage("recommend_add", NEW));
-    const run = await runRepair({ autoApply: true, minFailures: 3, shouldStop: NEVER });
+    const run = await runRepair(opts({ minFailures: 3 }));
     expect(run.outcomes[0].action).toBe("auto_replaced");
+    expect(mocks.upsertFeedSuggestion).toHaveBeenCalledWith({
+      sourceUrl: NEW, suggestedFeedUrl: OLD, suggestedWebsite: SOURCE.website, preflightOk: true, reason: "auto_replaced",
+    });
     expect(mocks.addOrUpdateMasterSource).toHaveBeenCalledWith({
       name: "Roaster", url: NEW, website: SOURCE.website, enabled: true,
     });
     expect(mocks.removeMasterSource).toHaveBeenCalledWith(OLD);
+    const order = (fn: { mock: { invocationCallOrder: number[] } }) => fn.mock.invocationCallOrder[0];
+    expect(order(mocks.upsertFeedSuggestion)).toBeLessThan(order(mocks.addOrUpdateMasterSource));
+    expect(order(mocks.addOrUpdateMasterSource)).toBeLessThan(order(mocks.removeMasterSource));
+  });
+
+  it("does not replace with a found feed that fails validation", async () => {
+    setUpStore(5, []);
+    mocks.triageFailedFeed.mockResolvedValue(triage("recommend_add", NEW));
+    const run = await runRepair(opts({ minFailures: 3 }));
+    expect(run.outcomes[0].action).toBe("manual_review");
+    expect(mocks.validateFeedUrl).toHaveBeenCalledWith(NEW);
+    expect(mocks.addOrUpdateMasterSource).not.toHaveBeenCalled();
+    expect(mocks.removeMasterSource).not.toHaveBeenCalled();
     expect(mocks.upsertFeedSuggestion).toHaveBeenCalledWith({
-      sourceUrl: NEW, suggestedFeedUrl: OLD, suggestedWebsite: SOURCE.website, preflightOk: true, reason: "auto_replaced",
+      sourceUrl: OLD, suggestedFeedUrl: null, preflightOk: false, reason: "manual_review",
     });
   });
 
   it("only suggests the replacement when autoApply is off", async () => {
     setUpStore(9, [NEW]);
     mocks.triageFailedFeed.mockResolvedValue(triage("recommend_add", NEW));
-    await runRepair({ autoApply: false, minFailures: 1, shouldStop: NEVER });
+    await runRepair(opts({ autoApply: false }));
     expect(mocks.addOrUpdateMasterSource).not.toHaveBeenCalled();
     expect(mocks.removeMasterSource).not.toHaveBeenCalled();
     expect(mocks.upsertFeedSuggestion).toHaveBeenCalledWith({
@@ -166,56 +203,105 @@ describe("runRepair", () => {
     });
   });
 
-  it("turns off a dead site after 7 failures and leaves a card", async () => {
-    setUpStore(7, []);
+  it("turns off a dead site after 7 failures when the previous check also found it dead", async () => {
+    setUpStore(7, [], [row(OLD, "site_dead")]);
     mocks.triageFailedFeed.mockResolvedValue(triage("recommend_deletion"));
-    await runRepair({ autoApply: true, minFailures: 3, shouldStop: NEVER });
+    await runRepair(opts({ minFailures: 3 }));
     expect(mocks.addOrUpdateMasterSource).toHaveBeenCalledWith({ ...SOURCE, enabled: false });
     expect(mocks.upsertFeedSuggestion).toHaveBeenCalledWith({
       sourceUrl: OLD, suggestedFeedUrl: null, preflightOk: false, reason: "auto_disabled",
     });
   });
 
-  it("only flags a dead site before 7 failures", async () => {
-    setUpStore(4, []);
+  it("only flags a dead site on its first dead check, even after 7 failures", async () => {
+    setUpStore(8, [], [row(OLD, "manual_review")]);
     mocks.triageFailedFeed.mockResolvedValue(triage("recommend_deletion"));
-    await runRepair({ autoApply: true, minFailures: 3, shouldStop: NEVER });
+    await runRepair(opts({ minFailures: 3 }));
     expect(mocks.addOrUpdateMasterSource).not.toHaveBeenCalled();
     expect(mocks.upsertFeedSuggestion).toHaveBeenCalledWith(expect.objectContaining({ reason: "site_dead" }));
-  });
-
-  it("writes nothing for a triage cut short by the time budget", async () => {
-    setUpStore(3, []);
-    mocks.triageFailedFeed.mockResolvedValue(triage("incomplete"));
-    const run = await runRepair({ autoApply: true, minFailures: 1, shouldStop: NEVER });
-    expect(run.outcomes[0].action).toBe("incomplete");
-    expect(mocks.upsertFeedSuggestion).not.toHaveBeenCalled();
-    expect(mocks.deleteFeedSuggestion).not.toHaveBeenCalled();
-  });
-
-  it("starts no checks once shouldStop is true but still reports the total", async () => {
-    setUpStore(3, []);
-    const run = await runRepair({ autoApply: true, minFailures: 1, shouldStop: () => true });
-    expect(run).toEqual({ total: 1, outcomes: [] });
-    expect(mocks.validateFeedUrl).not.toHaveBeenCalled();
   });
 
   it("fails the run when saving a result fails", async () => {
     setUpStore(3, []);
     mocks.triageFailedFeed.mockResolvedValue(triage("manual_review"));
     mocks.upsertFeedSuggestion.mockRejectedValue(new Error("db down"));
-    await expect(runRepair({ autoApply: true, minFailures: 1, shouldStop: NEVER })).rejects.toThrow("db down");
+    await expect(runRepair(opts())).rejects.toThrow("db down");
+  });
+});
+
+describe("runRepair replacement targets", () => {
+  const twin: FeedSource = { name: "Roaster (old WooCommerce feed)", url: "https://roaster.example/feed/", website: SOURCE.website };
+
+  it("lets only one of two failed feeds take the same replacement", async () => {
+    setUpStore(3, [NEW], [], [SOURCE, twin]);
+    mocks.triageFailedFeed.mockResolvedValue(triage("recommend_add", NEW));
+    const run = await runRepair(opts({ minFailures: 3 }));
+    expect(run.outcomes.map((o) => o.action).sort()).toEqual(["auto_replaced", "recommend_add"]);
+    expect(mocks.addOrUpdateMasterSource).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not replace onto a URL that is already a source", async () => {
+    const healthy: FeedSource = { name: "Roaster (new feed)", url: NEW, website: SOURCE.website };
+    setUpStore(3, [NEW], [], [SOURCE]);
+    mocks.listMasterSources.mockResolvedValue([SOURCE, healthy]);
+    mocks.triageFailedFeed.mockResolvedValue(triage("recommend_add", NEW));
+    const run = await runRepair(opts({ minFailures: 3 }));
+    expect(run.outcomes).toEqual([expect.objectContaining({ action: "recommend_add", newUrl: NEW })]);
+    expect(mocks.addOrUpdateMasterSource).not.toHaveBeenCalled();
+    expect(mocks.removeMasterSource).not.toHaveBeenCalled();
+  });
+});
+
+describe("runRepair time limits", () => {
+  it("gives a feed that runs out of its own time a manual-review card", async () => {
+    setUpStore(3, []);
+    mocks.triageFailedFeed.mockImplementation(async (_source: FeedSource, stop: () => boolean) => {
+      clock.t += FEED_REPAIR_BUDGET_MS + 1;
+      return triage(stop() ? "incomplete" : "manual_review");
+    });
+    const run = await runRepair(opts({ deadline: 35_000 }));
+    expect(run.outcomes[0].action).toBe("manual_review");
+    expect(mocks.upsertFeedSuggestion).toHaveBeenCalledWith(expect.objectContaining({ reason: "manual_review" }));
+  });
+
+  it("writes nothing for a feed cut off by the run's deadline", async () => {
+    setUpStore(3, []);
+    mocks.triageFailedFeed.mockImplementation(async (_source: FeedSource, stop: () => boolean) => {
+      clock.t += 36_000;
+      return triage(stop() ? "incomplete" : "manual_review");
+    });
+    const run = await runRepair(opts({ deadline: 35_000 }));
+    expect(run.outcomes[0].action).toBe("incomplete");
+    expect(run.notYetChecked).toBe(1);
+    expect(mocks.upsertFeedSuggestion).not.toHaveBeenCalled();
+    expect(mocks.deleteFeedSuggestion).not.toHaveBeenCalled();
+  });
+
+  it("starts no checks after the deadline but still reports the total", async () => {
+    setUpStore(3, []);
+    clock.t = 40_000;
+    const run = await runRepair(opts({ deadline: 35_000 }));
+    expect(run).toEqual({ total: 1, outcomes: [], notYetChecked: 1 });
+    expect(mocks.validateFeedUrl).not.toHaveBeenCalled();
+  });
+
+  it("does not count feeds that already have a card as not yet checked", async () => {
+    setUpStore(3, [], [row(OLD, "manual_review")]);
+    clock.t = 40_000;
+    expect((await runRepair(opts({ deadline: 35_000 }))).notYetChecked).toBe(0);
   });
 });
 
 describe("undoAutoReplace", () => {
-  it("restores the original feed and turns automatic repair off for it", async () => {
+  it("restores the original feed, writing the hands-off card first", async () => {
     await undoAutoReplace({ currentUrl: NEW, originalUrl: OLD, name: "Roaster", website: SOURCE.website });
+    expect(mocks.upsertFeedSuggestion).toHaveBeenCalledWith({ sourceUrl: OLD, preflightOk: false, reason: "owner_kept" });
     expect(mocks.addOrUpdateMasterSource).toHaveBeenCalledWith({
       name: "Roaster", url: OLD, website: SOURCE.website, enabled: true,
     });
     expect(mocks.removeMasterSource).toHaveBeenCalledWith(NEW);
     expect(mocks.deleteFeedSuggestion).toHaveBeenCalledWith(NEW);
-    expect(mocks.upsertFeedSuggestion).toHaveBeenCalledWith({ sourceUrl: OLD, preflightOk: false, reason: "owner_kept" });
+    expect(mocks.upsertFeedSuggestion.mock.invocationCallOrder[0])
+      .toBeLessThan(mocks.addOrUpdateMasterSource.mock.invocationCallOrder[0]);
   });
 });

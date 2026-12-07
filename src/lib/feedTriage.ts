@@ -74,18 +74,18 @@ interface FetchOutcome {
   threw: boolean;
 }
 
+// The timeout signal is never cleared, so it also ends the callers' later body
+// reads. That keeps every probe inside FEED_TIMEOUT_MS, which the repair
+// runner's time budget assumes.
 async function safeFetch(url: string, method: "GET" | "HEAD" = "GET"): Promise<FetchOutcome> {
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), FEED_TIMEOUT_MS);
     const res = await fetch(url, {
       method,
       headers: DEFAULT_HEADERS,
       redirect: "follow",
-      signal: controller.signal,
+      signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
       cache: "no-store",
     });
-    clearTimeout(timer);
     return { response: res, threw: false };
   } catch (err) {
     logger.warn("feedTriage: fetch threw", { url, method, err });

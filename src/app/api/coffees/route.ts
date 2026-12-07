@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { hasTurso, initDb, getCoffees, getFeedHealth, upsertCoffees, saveFeedHealth, cleanOldData } from "@/lib/db";
+import { hasTurso, ensureDbInit, getCoffees, getFeedHealth, upsertCoffees, saveFeedHealth, cleanOldData } from "@/lib/db";
 import { fetchAllFeeds } from "@/lib/feedFetcher";
 import { FALLBACK_COFFEES } from "@/lib/fallback";
 import { ApiResponse } from "@/lib/types";
@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
 
 async function handleWithDb(forceRefresh: boolean): Promise<NextResponse> {
   try {
-    await initDb();
+    await ensureDbInit();
 
     // Manual refresh: return stale DB data immediately, refresh feeds in background.
     if (forceRefresh) {

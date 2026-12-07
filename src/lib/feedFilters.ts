@@ -24,7 +24,7 @@ const REPAIR_LABELS: Array<[RepairOutcome["action"], string]> = [
 ];
 
 // Owner-facing summary of one bounded repair run.
-export function describeRepairRun(run: { total: number; outcomes: RepairOutcome[] }): string {
+export function describeRepairRun(run: { total: number; outcomes: RepairOutcome[]; notYetChecked: number }): string {
   if (run.total === 0) return "No failed feeds to check.";
   const done = run.outcomes.filter((o) => o.action !== "incomplete");
   const parts = REPAIR_LABELS
@@ -32,8 +32,14 @@ export function describeRepairRun(run: { total: number; outcomes: RepairOutcome[
     .filter(([count]) => count > 0)
     .map(([count, label]) => `${count} ${label}`);
   const detail = parts.length > 0 ? `: ${parts.join(", ")}` : "";
-  const more = done.length < run.total ? " Click again to check the rest." : "";
-  return `Checked ${done.length} of ${run.total} failed feeds${detail}.${more}`;
+  return `Checked ${done.length} of ${run.total} failed feeds${detail}.${nextStep(run.notYetChecked, done.length < run.total)}`;
+}
+
+// The queue puts never-checked feeds first, so another click reaches them next.
+function nextStep(notYetChecked: number, stoppedEarly: boolean): string {
+  if (notYetChecked > 0) return ` ${notYetChecked} not checked yet. Click again to continue.`;
+  if (stoppedEarly) return " The rest were checked on an earlier run. Click again to recheck them.";
+  return "";
 }
 
 export function getHealthStatus(health: Record<string, string>, url: string): string {

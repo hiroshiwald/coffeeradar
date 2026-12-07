@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// Mock db module so we can spy on initDb without touching libSQL.
+// Mock db module so the store runs without libSQL. The init memo itself is
+// tested in dbInit.test.ts.
 vi.mock("../db", () => {
   return {
     hasTurso: vi.fn(() => true),
-    initDb: vi.fn(async () => {}),
+    ensureDbInit: vi.fn(async () => {}),
     getFeedSources: vi.fn(async () => []),
     getFeedResults: vi.fn(async () => ({ "http://a.com/feed": "ok" })),
     upsertFeedSource: vi.fn(async () => {}),
@@ -34,26 +35,14 @@ import {
 beforeEach(() => {
   __resetSourceStoreForTests();
   vi.mocked(db.hasTurso).mockReturnValue(true);
-  vi.mocked(db.initDb).mockClear();
+  vi.mocked(db.ensureDbInit).mockClear();
   vi.mocked(db.getFeedResults).mockClear();
 });
 
-describe("sourceStore init memoization", () => {
-  it("calls initDb exactly once across many parallel reads", async () => {
-    await Promise.all([
-      listMasterSources(),
-      listMasterSources(),
-      listEnabledMasterSources(),
-      listMasterSources(),
-    ]);
-    expect(db.initDb).toHaveBeenCalledTimes(1);
-  });
-
-  it("re-initializes after an explicit reset", async () => {
+describe("sourceStore with Turso", () => {
+  it("initializes the database before it reads", async () => {
     await listMasterSources();
-    __resetSourceStoreForTests();
-    await listMasterSources();
-    expect(db.initDb).toHaveBeenCalledTimes(2);
+    expect(db.ensureDbInit).toHaveBeenCalledTimes(1);
   });
 });
 

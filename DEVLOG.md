@@ -1030,3 +1030,14 @@ An 8-lens adversarial review raised 32 findings; each went to 3 independent skep
 - **Gotcha**: local `next start` builds middleware redirects on `localhost`, not the address it listens on, so the login test compares paths only. On Vercel the host is correct.
 - **Gotcha**: the Rescan button shows only under the Failed filter.
 - **No new dependency**: Playwright and Chromium come with this environment and are loaded with `createRequire` at run time.
+
+### 2026-12-07 — Fixes from the adversarial review of this branch
+- **Security**: `safeRedirectPath` rejects a path that resolves to `//host` (for example `/.//evil.example`). The middleware refuses owner writes (not GET or HEAD) from another site with 403: `Sec-Fetch-Site` must be `same-origin`, or, without it, `Origin` must match `Host`. Browsers re-send Basic Auth credentials on cross-site requests, so credentials alone did not stop a forged POST.
+- **Timeouts**: `feedValidator` reads the body inside its timer and returns `fetch_failed` for a broken or stalled body. `feedTriage.safeFetch` uses `AbortSignal.timeout`, so the body read is bounded too.
+- **Display window**: the 30-day cutoff compares ISO text with an ISO cutoff (`strftime('%Y-%m-%dT%H:%M:%fZ', ...)`). The old `datetime()` cutoff used a space, so rows from the cutoff day showed for one extra day.
+- **Init**: one memo, `ensureDbInit`, for every caller; a failed init is retried on the next call. `migrateSchema` rethrows any error except "duplicate column" (now tested).
+- **Repair runner**: each feed has a 20-second budget, so one slow site cannot hold the queue. A replacement URL is used once per run and never when it is already a source. Writes go card first, so a failure partway leaves the feed under the hands-off card. A dead site is turned off only when the previous check also found it dead. The run reports `notYetChecked`. Rescan without Turso has no deadline (no 60-second limit locally) and returns JSON 500 on error.
+- **Owner page**: `useOwnerCron` split into `useOwnerCron` (Run Cron) and `useOwnerRescan`; Rescan reloads the list after every run, failed or not, and the Rescan reply no longer carries suggestions. The message says "N not checked yet. Click again to continue." The turned-off card states the real rule.
+- **E2E**: `setup.ts` stops started servers when startup fails. New cases: `/.//evil.example/steal`, two cross-site owner writes (403, no user added), Run Cron on a 504 HTML reply, and owner actions and Rescan with the request aborted. 24/24.
+- **Tests**: new `dbInit.test.ts`, `adminSourcesRoute.test.ts`; more cases in `feedRepair`, `middleware`, `safeRedirect`, `feedValidator`, `retention`, `feedFilters`. `npm test` 369/369, `npx tsc --noEmit` clean, `npm run build` clean.
+- **Gotcha**: Playwright's library has no auto-waiting `expect`; the E2E steps use `expect.poll` to wait for a button to be enabled again.

@@ -249,10 +249,13 @@ export async function upsertCoffees(entries: CoffeeEntry[]): Promise<void> {
 // `date` holds the feed's ISO publish date. The LIKE guard keeps out rows from
 // older parser versions whose dates are not ISO: compared as text, a date such
 // as "Mon, 01 Dec 2025" sorts above every ISO date and would always show.
+// The cutoff uses the stored format ("2026-11-07T19:42:11.000Z"). datetime()
+// returns "2026-11-07 19:42:11", and "T" sorts above " ", so every row from the
+// cutoff day would pass whatever its time.
 export const RECENT_COFFEES_SQL = `
     SELECT * FROM coffees
     WHERE date LIKE '20__-%'
-      AND date >= datetime('now', '-${RELEASE_WINDOW_DAYS} days')
+      AND date >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${RELEASE_WINDOW_DAYS} days')
     ORDER BY date DESC
   `;
 

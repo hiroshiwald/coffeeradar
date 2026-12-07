@@ -80,6 +80,20 @@ describe("owner area guard (src/middleware.ts)", () => {
     expect(res.status).toBe(401);
   });
 
+  it.each<Record<string, string>>([
+    { Origin: "https://attacker.example" },
+    { "Sec-Fetch-Site": "cross-site" },
+  ])("refuses an owner write sent from another site: %o", async (crossSite) => {
+    const res = await fetch(`${appUrl}/api/admin/site-auth`, {
+      method: "POST",
+      headers: { ...basicAuth(), "Content-Type": "application/json", ...crossSite },
+      body: JSON.stringify({ action: "add_user", username: "csrf-victim", password: "csrf-pass" }),
+    });
+    expect(res.status).toBe(403);
+    const list = await getJson("/api/admin/site-auth", basicAuth());
+    expect(list.body.users.map((u: { username: string }) => u.username)).not.toContain("csrf-victim");
+  });
+
   it("keeps both cron endpoints behind the bearer token", async () => {
     expect((await getJson("/api/cron")).status).toBe(401);
     expect((await getJson("/api/cron/triage")).status).toBe(401);
@@ -100,9 +114,9 @@ describe("visitor login", () => {
     await page.waitForURL((url: URL) => url.pathname === "/roasters");
   });
 
-  it("ignores a redirect to another site", async () => {
+  it.each(["//evil.example/steal", "/.//evil.example/steal"])("ignores a redirect to another site: %s", async (target) => {
     const page = await (await browser.newContext()).newPage();
-    await page.goto(`${appUrl}/login?redirect=${encodeURIComponent("//evil.example/steal")}`);
+    await page.goto(`${appUrl}/login?redirect=${encodeURIComponent(target)}`);
     await page.getByPlaceholder("Username").fill(OWNER.username);
     await page.getByPlaceholder("Password").fill(OWNER.password);
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -151,6 +165,32 @@ describe("owner page: failure reasons, Run Cron and Rescan", () => {
     await page.getByRole("button", { name: "Run Cron" }).click();
     await page.getByText(/Cron done: \d+ coffees inserted, 1\/3 feeds healthy\./).waitFor();
     expect((await failureCount(sites.moved.feed))?.count).toBe(2);
+  });
+
+  it("reports a Run Cron reply that is not JSON and lets the owner try again", async () => {
+    const page = await ownerPage();
+    await page.route(`${appUrl}/api/admin/refresh`, (route: any) =>
+      route.fulfill({ status: 504, contentType: "text/html", body: "<html>Gateway Timeout</html>" }));
+    const button = page.getByRole("button", { name: "Run Cron" });
+    await button.click();
+    await page.getByText("Cron failed: the server did not return a valid response.").waitFor();
+    await expect.poll(() => button.isEnabled(), { timeout: 10_000 }).toBe(true);
+  });
+
+  it("reports owner actions the server never answered", async () => {
+    const page = await ownerPage();
+    // Only the writes fail; the page can still reload its list.
+    await page.route(`${appUrl}/api/admin/sources`, (route: any) =>
+      route.request().method() === "POST" ? route.abort() : route.continue());
+    await page.getByRole("button", { name: "Remove" }).first().click();
+    await page.getByText("Action failed: the server did not return a valid response.").waitFor();
+    await page.getByRole("button", { name: /^Failed \(/ }).click();
+    const rescan = page.getByRole("button", { name: "Rescan failed feeds" });
+    await rescan.click();
+    await page.getByText("Rescan failed: the server did not return a valid response.").waitFor();
+    await rescan.waitFor();
+    await expect.poll(() => rescan.isEnabled(), { timeout: 10_000 }).toBe(true);
+    expect((await getJson("/api/admin/sources", basicAuth())).body.sources).toHaveLength(3);
   });
 
   it("suggests fixes from Rescan without changing the feed list", async () => {

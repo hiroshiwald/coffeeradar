@@ -65,24 +65,31 @@ export default async function setup(project: TestProject): Promise<() => Promise
   const dbUrl = `http://127.0.0.1:${dbPort}`;
   const appUrl = `http://127.0.0.1:${appPort}`;
 
-  const db = startProcess(process.execPath, ["--no-warnings", "e2e/hrana-server.mjs", path.join(workDir, "app.sqlite"), String(dbPort)],
-    process.env, path.join(workDir, "hrana.log"));
   const sites = await startMockSites();
-  const app = startProcess("node_modules/.bin/next", ["start", "-p", String(appPort), "-H", "127.0.0.1"],
-    appEnv(dbUrl), path.join(workDir, "next.log"));
-  console.log(`[e2e] logs and database in ${workDir}`);
+  const children: ChildProcess[] = [];
+  const stop = async (): Promise<void> => {
+    for (const child of children) child.kill("SIGTERM");
+    await sites.close();
+  };
+  // A failed start stops what did start, so no server outlives the run.
+  try {
+    const db = startProcess(process.execPath, ["--no-warnings", "e2e/hrana-server.mjs", path.join(workDir, "app.sqlite"), String(dbPort)],
+      process.env, path.join(workDir, "hrana.log"));
+    children.push(db);
+    const app = startProcess("node_modules/.bin/next", ["start", "-p", String(appPort), "-H", "127.0.0.1"],
+      appEnv(dbUrl), path.join(workDir, "next.log"));
+    children.push(app);
+    console.log(`[e2e] logs and database in ${workDir}`);
+    await waitForUrl(`${dbUrl}/health`, db, 10_000);
+    await waitForUrl(`${appUrl}/login`, app, 60_000);
+  } catch (err) {
+    await stop();
+    throw err;
+  }
 
-  await waitForUrl(`${dbUrl}/health`, db, 10_000);
-  await waitForUrl(`${appUrl}/login`, app, 60_000);
-
-  const { close, ...siteInfo } = sites;
+  const { close: _close, ...siteInfo } = sites;
   project.provide("appUrl", appUrl);
   project.provide("dbUrl", dbUrl);
   project.provide("sites", siteInfo);
-
-  return async () => {
-    app.kill("SIGTERM");
-    db.kill("SIGTERM");
-    await close();
-  };
+  return stop;
 }

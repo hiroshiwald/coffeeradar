@@ -117,7 +117,9 @@ Run before any production deploy. Against `npm run dev` (or a preview URL):
 Automated already in `e2e/app.e2e.ts`: step 2 (search), step 7, step 9
 (login and the redirect check), the Basic Auth part of step 10, and step 12
 (the suite runs the production build). It also covers the cron routes, the
-30-day display window, failure reasons, Rescan and automatic repair.
+30-day display window, failure reasons, Rescan, automatic repair, the
+cross-site write check, and the owner page messages when the server sends
+no JSON or no reply.
 
 ## 9. Known gaps and future work
 

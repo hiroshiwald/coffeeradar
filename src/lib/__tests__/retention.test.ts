@@ -19,6 +19,14 @@ function daysAgo(days: number): string {
   return new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 }
 
+// Midnight UTC on the day the window starts: up to 24 hours outside the window,
+// but on the same calendar day as the cutoff.
+function startOfCutoffDay(): string {
+  const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  cutoff.setUTCHours(0, 0, 0, 0);
+  return cutoff.toISOString();
+}
+
 function coffee(id: string, name: string, date: string, link = `https://x.coffee/p/${id}`): CoffeeEntry {
   return {
     id, roaster: "X Coffee", coffee: name, type: "Single Origin", process: "Washed",
@@ -39,6 +47,7 @@ describe("coffee retention and display window", () => {
     await upsertCoffees([
       coffee("recent", "Kenya Kiriga", daysAgo(10)),
       coffee("edge-in", "Colombia Wilder", daysAgo(29)),
+      coffee("edge-out", "Burundi Kayanza", startOfCutoffDay()),
       coffee("old", "Ethiopia Guji", daysAgo(40)),
       coffee("ancient", "Brazil Cerrado", daysAgo(400)),
       coffee("non-iso", "Peru Cajamarca", "Mon, 01 Dec 2025 10:00:00 GMT"),
@@ -52,7 +61,7 @@ describe("coffee retention and display window", () => {
 
   it("keeps every stored coffee through cleanup, whatever its age", async () => {
     await cleanOldData();
-    expect(await storedIds()).toEqual(["ancient", "edge-in", "non-iso", "old", "recent"]);
+    expect(await storedIds()).toEqual(["ancient", "edge-in", "edge-out", "non-iso", "old", "recent"]);
   });
 
   it("shows only coffees released in the last 30 days, newest first", async () => {

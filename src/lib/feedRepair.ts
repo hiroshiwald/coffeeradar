@@ -22,10 +22,15 @@ import {
 export const AUTO_REPLACE_MIN_FAILURES = 3;
 export const AUTO_DISABLE_MIN_FAILURES = 7;
 
-// Stop starting new work after this long. One in-flight probe (HEAD + GET at
-// FEED_TIMEOUT_MS each) and a candidate validation can still run after it, so
-// a run ends well inside the 60-second function limit.
+// Stop starting new work after this long. Every fetch, body included, ends
+// within FEED_TIMEOUT_MS, so the work still in flight (one probe's HEAD and
+// GET, then the candidate's validation) ends about 15 seconds later, well
+// inside the 60-second function limit.
 export const REPAIR_BUDGET_MS = 35_000;
+
+// One feed's own limit, shorter than the run's, so a slow site cannot hold a
+// worker for the whole run and stay first in the queue on every run.
+export const FEED_REPAIR_BUDGET_MS = 20_000;
 
 const REPAIR_CONCURRENCY = 4;
 
@@ -37,25 +42,36 @@ const HANDS_OFF_REASONS = new Set(["auto_replaced", "owner_kept", "auto_disabled
 export interface RepairOptions {
   autoApply: boolean;
   minFailures: number;
-  shouldStop: () => boolean;
+  // The clock is passed in so tests can control it. No new feed starts after deadline.
+  now: () => number;
+  deadline: number;
 }
 
 export interface RepairCandidate {
   source: FeedSource;
   failures: number;
+  // When the feed's current card was written; "" if it has none.
+  checkedAt: string;
+  // The reason on the feed's current card, if any.
+  prevReason: string | null;
 }
 
 export interface RepairRun {
   total: number;
   outcomes: RepairOutcome[];
+  // Feeds with no card that this run did not finish.
+  notYetChecked: number;
 }
 
-export function decideRepair(
-  triage: TriageStatus,
-  candidateValid: boolean,
-  failures: number,
-  autoApply: boolean,
-): RepairAction {
+export interface RepairInputs {
+  triage: TriageStatus;
+  candidateValid: boolean;
+  failures: number;
+  autoApply: boolean;
+  prevReason: string | null;
+}
+
+export function decideRepair({ triage, candidateValid, failures, autoApply, prevReason }: RepairInputs): RepairAction {
   if (triage === "incomplete") return "incomplete";
   if (triage === "recommend_add") {
     if (!candidateValid) return "manual_review";
@@ -63,7 +79,9 @@ export function decideRepair(
     return "recommend_add";
   }
   if (triage === "recommend_deletion") {
-    if (autoApply && failures >= AUTO_DISABLE_MIN_FAILURES) return "auto_disabled";
+    // One failed root check can be a blip, so the previous check must agree.
+    const deadTwice = prevReason === "site_dead";
+    if (autoApply && failures >= AUTO_DISABLE_MIN_FAILURES && deadTwice) return "auto_disabled";
     return "site_dead";
   }
   return "manual_review";
@@ -82,35 +100,54 @@ export function selectCandidates(
   minFailures: number,
 ): RepairCandidate[] {
   const rows = new Map(suggestions.map((s) => [s.sourceUrl, s]));
-  const lastChecked = (url: string): string => rows.get(url)?.checkedAt ?? "";
   return sources
     .filter((s) => s.enabled !== false && health[s.url] === "error")
     .filter((s) => !HANDS_OFF_REASONS.has(rows.get(s.url)?.reason ?? ""))
-    // Health says the last run failed, so the streak is at least 1. Rows from
-    // before streaks were recorded, and the no-Turso store, report 0 or none.
-    .map((s) => ({ source: s, failures: Math.max(1, failures[s.url]?.count ?? 1) }))
+    .map((s) => ({
+      source: s,
+      // Health says the last run failed, so the streak is at least 1. Rows from
+      // before streaks were recorded, and the no-Turso store, report 0 or none.
+      failures: Math.max(1, failures[s.url]?.count ?? 1),
+      checkedAt: rows.get(s.url)?.checkedAt ?? "",
+      prevReason: rows.get(s.url)?.reason ?? null,
+    }))
     .filter((c) => c.failures >= minFailures)
-    .sort((a, b) => lastChecked(a.source.url).localeCompare(lastChecked(b.source.url)));
+    .sort((a, b) => a.checkedAt.localeCompare(b.checkedAt));
 }
 
 async function repairOne(candidate: RepairCandidate, opts: RepairOptions): Promise<RepairOutcome> {
-  const { source, failures } = candidate;
+  const { source, failures, prevReason } = candidate;
   const base = { sourceUrl: source.url, name: source.name };
+  const feedDeadline = opts.now() + FEED_REPAIR_BUDGET_MS;
+  const runStopped = (): boolean => opts.now() > opts.deadline;
   // A failure that does not repeat now needs no repair.
   if ((await validateFeedUrl(source.url)).ok) return { ...base, action: "recovered" };
 
-  const triage = await triageFailedFeed(source, opts.shouldStop);
+  const triage = await triageFailedFeed(source, () => runStopped() || opts.now() > feedDeadline);
+  // Out of this feed's own time is a final result, so the feed gets a card and
+  // moves back in the queue. Only the run's deadline leaves it unfinished.
+  const status = triage.status === "incomplete" && !runStopped() ? "manual_review" : triage.status;
   const newUrl = triage.discoveredFeedUrl;
   // Triage accepts any feed with one entry; require what the site shows.
   const candidateValid = newUrl ? (await validateFeedUrl(newUrl)).ok : false;
-  const action = decideRepair(triage.status, candidateValid, failures, opts.autoApply);
+  const action = decideRepair({ triage: status, candidateValid, failures, autoApply: opts.autoApply, prevReason });
   return { ...base, action, newUrl };
 }
 
+// A replacement must not land on a URL that is already a source, or that
+// another worker took in this run: the upsert would rename that source, and
+// Undo would then delete it. Such a find becomes a card for the owner.
+function claimTarget(outcome: RepairOutcome, taken: Set<string>): RepairOutcome {
+  if (outcome.action !== "auto_replaced" || !outcome.newUrl) return outcome;
+  if (taken.has(outcome.newUrl)) return { ...outcome, action: "recommend_add" };
+  taken.add(outcome.newUrl);
+  return outcome;
+}
+
+// Each step is a separate request. The card goes first, so a failure partway
+// leaves either the old feed with no hands-off card (the next run redoes the
+// replace) or the new feed with its Undo card.
 async function replaceSource(source: FeedSource, newUrl: string): Promise<void> {
-  await addOrUpdateMasterSource({ name: source.name, url: newUrl, website: source.website, enabled: true });
-  await removeMasterSource(source.url);
-  await deleteFeedSuggestion(source.url);
   // Keyed by the new URL so the card shows on the replaced feed; it keeps the
   // original URL and website for Undo.
   await upsertFeedSuggestion({
@@ -120,6 +157,9 @@ async function replaceSource(source: FeedSource, newUrl: string): Promise<void> 
     preflightOk: true,
     reason: "auto_replaced",
   });
+  await addOrUpdateMasterSource({ name: source.name, url: newUrl, website: source.website, enabled: true });
+  await removeMasterSource(source.url);
+  await deleteFeedSuggestion(source.url);
 }
 
 // The feed passed validation just now, so record it as healthy. Without this it
@@ -146,7 +186,7 @@ async function applyOutcome(source: FeedSource, outcome: RepairOutcome): Promise
   });
 }
 
-async function loadCandidates(minFailures: number): Promise<RepairCandidate[]> {
+async function loadCandidates(minFailures: number): Promise<{ candidates: RepairCandidate[]; sourceUrls: string[] }> {
   await ensureDbInit();
   const [sources, health, failures, suggestions] = await Promise.all([
     listMasterSources(),
@@ -154,22 +194,30 @@ async function loadCandidates(minFailures: number): Promise<RepairCandidate[]> {
     getSourceFailures(),
     hasTurso() ? listFeedSuggestions() : Promise.resolve([]),
   ]);
-  return selectCandidates(sources, health, failures, suggestions, minFailures);
+  const candidates = selectCandidates(sources, health, failures, suggestions, minFailures);
+  return { candidates, sourceUrls: sources.map((s) => s.url) };
+}
+
+function countNotYetChecked(queue: RepairCandidate[], outcomes: RepairOutcome[]): number {
+  const finished = new Set(outcomes.filter((o) => o.action !== "incomplete").map((o) => o.sourceUrl));
+  return queue.filter((c) => c.checkedAt === "" && !finished.has(c.source.url)).length;
 }
 
 /**
- * Check failed feeds until the queue is empty or shouldStop() is true, saving
+ * Check failed feeds until the queue is empty or the deadline passes, saving
  * each result as it finishes. A thrown error (a database write, for example)
- * fails the run, but only after every worker has settled.
+ * fails the run, but only after every worker has settled. Problems on a
+ * roaster's site are results for that feed, never thrown errors.
  */
 export async function runRepair(opts: RepairOptions): Promise<RepairRun> {
-  const queue = await loadCandidates(opts.minFailures);
+  const { candidates: queue, sourceUrls } = await loadCandidates(opts.minFailures);
+  const taken = new Set(sourceUrls);
   const outcomes: RepairOutcome[] = [];
   let next = 0;
   const worker = async (): Promise<void> => {
-    while (next < queue.length && !opts.shouldStop()) {
+    while (next < queue.length && opts.now() <= opts.deadline) {
       const candidate = queue[next++];
-      const outcome = await repairOne(candidate, opts);
+      const outcome = claimTarget(await repairOne(candidate, opts), taken);
       await applyOutcome(candidate.source, outcome);
       outcomes.push(outcome);
     }
@@ -178,18 +226,22 @@ export async function runRepair(opts: RepairOptions): Promise<RepairRun> {
   const settled = await Promise.allSettled(workers);
   const failed = settled.find((s): s is PromiseRejectedResult => s.status === "rejected");
   if (failed) throw failed.reason;
-  return { total: queue.length, outcomes };
+  return { total: queue.length, outcomes, notYetChecked: countNotYetChecked(queue, outcomes) };
 }
 
-/** Owner's Undo on an automatic replacement: restore the original feed and stop automatic repair on it. */
+/**
+ * Owner's Undo on an automatic replacement: restore the original feed and stop
+ * automatic repair on it. The hands-off card goes first, so a failure partway
+ * cannot leave the original feed open to another automatic replacement.
+ */
 export async function undoAutoReplace(args: {
   currentUrl: string;
   originalUrl: string;
   name: string;
   website: string;
 }): Promise<void> {
+  await upsertFeedSuggestion({ sourceUrl: args.originalUrl, preflightOk: false, reason: "owner_kept" });
   await addOrUpdateMasterSource({ name: args.name, url: args.originalUrl, website: args.website, enabled: true });
   await removeMasterSource(args.currentUrl);
   await deleteFeedSuggestion(args.currentUrl);
-  await upsertFeedSuggestion({ sourceUrl: args.originalUrl, preflightOk: false, reason: "owner_kept" });
 }

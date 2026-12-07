@@ -36,12 +36,13 @@ describe("GET /api/cron/triage", () => {
 
   it("runs automatic repair with the cron threshold", async () => {
     vi.stubEnv("CRON_SECRET", "s3cret");
-    runRepair.mockResolvedValue({ total: 2, outcomes: [] });
+    runRepair.mockResolvedValue({ total: 2, outcomes: [], notYetChecked: 0 });
     const res = await GET(request("Bearer s3cret"));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, total: 2, outcomes: [] });
+    expect(await res.json()).toEqual({ ok: true, total: 2, outcomes: [], notYetChecked: 0 });
     expect(runRepair).toHaveBeenCalledWith(expect.objectContaining({ autoApply: true, minFailures: 3 }));
-    expect(runRepair.mock.calls[0][0].shouldStop()).toBe(false);
+    const opts = runRepair.mock.calls[0][0];
+    expect(opts.deadline - opts.now()).toBeGreaterThan(30_000);
   });
 
   it("returns 500 when the run fails", async () => {

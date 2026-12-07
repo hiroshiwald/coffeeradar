@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const calls: string[] = [];
 vi.mock("../db", () => ({
-  initDb: vi.fn(async () => { calls.push("initDb"); }),
+  ensureDbInit: vi.fn(async () => { calls.push("ensureDbInit"); }),
   upsertCoffees: vi.fn(async () => { calls.push("upsertCoffees"); }),
   saveFeedHealth: vi.fn(async () => { calls.push("saveFeedHealth"); }),
   saveFeedResults: vi.fn(async () => { calls.push("saveFeedResults"); }),
@@ -26,7 +26,7 @@ describe("runRefresh", () => {
   it("fetches, stores, then cleans, in that order", async () => {
     await runRefresh();
     expect(calls).toEqual([
-      "initDb", "fetchAllFeeds", "upsertCoffees", "saveFeedHealth", "saveFeedResults", "cleanOldData",
+      "ensureDbInit", "fetchAllFeeds", "upsertCoffees", "saveFeedHealth", "saveFeedResults", "cleanOldData",
     ]);
   });
 

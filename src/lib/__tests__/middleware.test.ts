@@ -57,6 +57,41 @@ describe("middleware owner area", () => {
     expect(passedThrough(res)).toBe(true);
   });
 
+  describe("owner writes from another site", () => {
+    function ownerPost(headers: Record<string, string>): NextRequest {
+      const auth = `Basic ${Buffer.from("owner:secret").toString("base64")}`;
+      return new NextRequest(new URL("/api/admin/site-auth", "http://localhost:3000"), {
+        method: "POST",
+        headers: { authorization: auth, host: "localhost:3000", ...headers },
+      });
+    }
+
+    it.each<Record<string, string>>([
+      { "sec-fetch-site": "cross-site" },
+      { "sec-fetch-site": "same-site" },
+      { origin: "https://attacker.example" },
+      { origin: "null" },
+    ])("refuses a POST with %j", async (headers) => {
+      expect((await middleware(ownerPost(headers))).status).toBe(403);
+    });
+
+    it.each<Record<string, string>>([
+      { "sec-fetch-site": "same-origin" },
+      { origin: "http://localhost:3000" },
+      {},
+    ])("passes a POST with %j", async (headers) => {
+      expect(passedThrough(await middleware(ownerPost(headers)))).toBe(true);
+    });
+
+    it("still answers 401, not 403, without credentials", async () => {
+      const req = new NextRequest(new URL("/api/admin/site-auth", "http://localhost:3000"), {
+        method: "POST",
+        headers: { "sec-fetch-site": "cross-site" },
+      });
+      expect((await middleware(req)).status).toBe(401);
+    });
+  });
+
   it("returns 503 when owner credentials are not configured", async () => {
     vi.stubEnv("OWNER_USERNAME", "");
     const res = await middleware(request("/owner/feeds", "owner:secret"));

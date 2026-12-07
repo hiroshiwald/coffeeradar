@@ -1,41 +1,12 @@
-import { Dispatch, SetStateAction, useState } from "react";
-import { FeedSuggestion } from "@/lib/types";
-import { describeRepairRun } from "@/lib/feedFilters";
+import { useState } from "react";
 
 interface UseOwnerCronParams {
-  setSuggestions: Dispatch<SetStateAction<FeedSuggestion[]>>;
   fetchSources: () => Promise<void>;
   setStatusMessage: (msg: string) => void;
 }
 
-export function useOwnerCron({ setSuggestions, fetchSources, setStatusMessage }: UseOwnerCronParams) {
-  const [rescanning, setRescanning] = useState(false);
+export function useOwnerCron({ fetchSources, setStatusMessage }: UseOwnerCronParams) {
   const [cronRunning, setCronRunning] = useState(false);
-
-  async function handleRescanFailed() {
-    setRescanning(true);
-    setStatusMessage("Checking failed feeds (up to about 40 seconds)...");
-    try {
-      const res = await fetch("/api/admin/sources", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "rescan_failed" }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setStatusMessage(data.error ?? "Rescan failed.");
-        return;
-      }
-      setSuggestions(data.suggestions);
-      setStatusMessage(describeRepairRun(data));
-      await fetchSources();
-    } catch (err) {
-      console.error("Rescan failed:", err);
-      setStatusMessage("Rescan failed: the server did not return a valid response.");
-    } finally {
-      setRescanning(false);
-    }
-  }
 
   async function handleRunCron() {
     setCronRunning(true);
@@ -59,5 +30,5 @@ export function useOwnerCron({ setSuggestions, fetchSources, setStatusMessage }:
     }
   }
 
-  return { rescanning, cronRunning, handleRescanFailed, handleRunCron };
+  return { cronRunning, handleRunCron };
 }

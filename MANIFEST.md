@@ -20,7 +20,7 @@
 | `src/lib/heuristicsData.ts` | Static vocabularies — origins, processes, note words, merch keywords | `ORIGINS`, `PROCESS_MAP`, `NOTE_PATTERNS`, `NOTE_WORDS`, `TEXTURE_NOTE_WORDS`, `MERCH_KEYWORDS`, `MERCH_PRODUCT_TYPES` |
 | `src/lib/feedDiscovery.ts` | Discovers feed URLs from store URLs via autodiscovery and common paths | `discoverFeedFromStoreUrl()` |
 | `src/lib/feedTriage.ts` | Two-step triage for one failed feed — reachability check then feed probing | `triageFailedFeed()`, `buildFeedUrls()` |
-| `src/lib/feedRepair.ts` | Bounded repair runner for failed feeds — picks candidates, triages, validates, saves cards or applies changes | `runRepair()`, `decideRepair()`, `selectCandidates()`, `undoAutoReplace()` |
+| `src/lib/feedRepair.ts` | Bounded repair runner for failed feeds — picks candidates, triages, validates, saves cards or applies changes | `runRepair()`, `decideRepair()`, `selectCandidates()`, `undoAutoReplace()`, `REPAIR_BUDGET_MS`, `FEED_REPAIR_BUDGET_MS`, `AUTO_REPLACE_MIN_FAILURES`, `AUTO_DISABLE_MIN_FAILURES` |
 | `src/lib/feedValidator.ts` | Validates feed URL returns parseable XML with entries | `isValidFeedUrl()` |
 | `src/lib/coffeeFilters.ts` | Client-side filtering and sorting logic | `filterCoffees()`, `sortCoffees()`, `countNotes()` |
 | `src/lib/roasterSummary.ts` | Joins feed sources to coffees for the roasters index | `summarizeRoasters()`, `countActive()`, `groupLetter()`, `groupByLetter()` |
@@ -71,7 +71,8 @@
 | `src/components/owner-feeds/SuggestionCards.tsx` | Recommendation/deletion/manual-review card variants | Client component |
 | `src/components/owner-feeds/useOwnerActions.ts` | Admin action dispatcher hook (add, remove, toggle, etc.) | `useOwnerActions()` |
 | `src/components/owner-feeds/useOwnerAuth.ts` | Site auth state and user management hook | `useOwnerAuth()` |
-| `src/components/owner-feeds/useOwnerCron.ts` | Cron trigger and failed-feed rescan hook | `useOwnerCron()` |
+| `src/components/owner-feeds/useOwnerCron.ts` | Run Cron button hook | `useOwnerCron()` |
+| `src/components/owner-feeds/useOwnerRescan.ts` | Rescan button hook; reloads the list after every run | `useOwnerRescan()` |
 | `src/components/owner-feeds/useOwnerFilters.ts` | Source search and health-filter state hook | `useOwnerFilters()` |
 | `src/components/owner-feeds/useOwnerSources.ts` | Source list fetching and suggestion state hook | `useOwnerSources()` |
 | `src/components/owner-feeds/useOwnerTipLink.ts` | Tip link settings state, optimistic toggle, save hook | `useOwnerTipLink()` |

@@ -57,7 +57,7 @@ CoffeeRadar is a Next.js app that aggregates recent coffee releases from special
 Site protection is **automatically enabled** when `OWNER_PASSWORD` is set. No separate toggle is needed. When enabled, all public pages and API routes require authentication — visitors are redirected to a login page.
 
 The system uses **defense-in-depth** with three independent auth layers:
-1. **Middleware** (`src/middleware.ts`) — intercepts all requests, asks for the owner credentials (Basic Auth) on `/owner/*` and `/api/admin/*`, redirects unauthenticated visitors to `/login`, returns 401 for API routes. Wrapped in try/catch so exceptions deny access (fail-closed).
+1. **Middleware** (`src/middleware.ts`) — intercepts all requests, asks for the owner credentials (Basic Auth) on `/owner/*` and `/api/admin/*`, redirects unauthenticated visitors to `/login`, returns 401 for API routes. An owner write (not GET or HEAD) sent from another site gets 403, even with valid credentials, because the browser re-sends Basic Auth credentials on cross-site requests. Wrapped in try/catch so exceptions deny access (fail-closed).
 2. **Server component guard** (`page.tsx`) — checks auth server-side before rendering the home page. Uses `force-dynamic` to prevent static generation from bypassing auth.
 3. **API route guards** (`/api/coffees`, `/api/sources`) — each route independently validates the session cookie before returning data.
 
@@ -129,7 +129,7 @@ The owner credentials always work as a fallback login. Site users are stored in 
   - `add`
   - `toggle`
   - `remove`
-  - `rescan_failed` (checks failed feeds for about 35 seconds and writes suggestion cards; it never changes the feed list. Click again to continue.)
+  - `rescan_failed` (checks failed feeds for about 35 seconds, at most 20 seconds per feed, and writes suggestion cards; it never changes the feed list. The message says how many feeds were not checked yet. Click again to continue.)
   - `approve_suggestion`, `dismiss_suggestion`, `delete_dead_source`
   - `undo_auto_replace` (restores a feed the daily repair replaced and turns automatic repair off for it)
 - `GET /api/admin/sources/csv` — Export source list CSV.
@@ -143,7 +143,7 @@ The owner credentials always work as a fallback login. Site users are stored in 
   - Validates bearer token if `CRON_SECRET` is set.
 - `GET /api/cron/triage` — Daily automatic feed repair at 08:00 UTC. Returns 503 if `CRON_SECRET` is not set.
   - A feed that failed 3 runs in a row gets a replacement feed if one passes validation. The owner page shows an Undo card.
-  - A feed whose site looked dead for 7 runs in a row is turned off. The owner page shows a card.
+  - A feed that failed 7 or more runs in a row is turned off if its site looked dead on two checks in a row. The owner page shows a card.
   - A feed with an automatic-repair card is left alone until the owner dismisses the card.
 
 ---
@@ -222,7 +222,8 @@ Current suites in `src/lib/__tests__/`:
 - `heuristics.test.ts` — Coffee type and process heuristics
 - `heuristicsHelpers.test.ts` — Tokenization, noise filtering, and case normalization
 - `db.test.ts` — `chunkedBatchInsert` helper, and `DEDUPE_COFFEES_SQL` against an in-memory SQLite
-- `sourceStore.test.ts` — `initDb` memoization
+- `sourceStore.test.ts` — Source list reads and writes; the database is set up before the first read
+- `dbInit.test.ts` — `ensureDbInit` runs once for parallel callers and retries after a failure; `migrateSchema` ignores only "duplicate column"
 - `siteAuth.test.ts` — `isAuthData` type guard
 - `roasterSummary.test.ts` — Source-to-coffee join, active count, letter grouping
 - `feedTriage.test.ts` — Two-step triage for failed feeds
@@ -232,6 +233,7 @@ Current suites in `src/lib/__tests__/`:
 - `tipLink.test.ts` — Tip link gating and admin input validation
 - `tipLinkStore.test.ts` — Tip link settings fallback without Turso
 - `cronTriageRoute.test.ts` — `/api/cron/triage` auth and run
+- `adminSourcesRoute.test.ts` — Rescan options and errors, Undo input checks
 
 ### End-to-end tests
 
@@ -240,7 +242,7 @@ Current suites in `src/lib/__tests__/`:
 - `e2e/hrana-server.mjs`, a small libSQL HTTP server on a temporary SQLite file. The app's database client speaks only HTTP, so a file URL does not work.
 - `e2e/mockSites.ts`, three local roaster sites: one working feed, one moved feed, and one dead site.
 
-The tests cover the owner Basic Auth guard, visitor login and the redirect check, the cron routes, the 30-day display window and search, failure reasons, the Run Cron and Rescan buttons, and automatic repair with Undo. They need Node 22 or later (`node:sqlite`) and Playwright with Chromium installed, because Playwright is loaded at run time and is not a project dependency. Setup prints the folder that holds the logs and the database.
+The tests cover the owner Basic Auth guard and the cross-site write check, visitor login and the redirect check (including `/.//host`), the cron routes, the 30-day display window and search, failure reasons, the Run Cron and Rescan buttons and their error messages, and automatic repair with Undo. They need Node 22 or later (`node:sqlite`) and Playwright with Chromium installed, because Playwright is loaded at run time and is not a project dependency. Setup prints the folder that holds the logs and the database.
 
 ---
 

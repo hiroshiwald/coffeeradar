@@ -16,12 +16,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const deadline = Date.now() + REPAIR_BUDGET_MS;
   try {
     const run = await runRepair({
       autoApply: true,
       minFailures: AUTO_REPLACE_MIN_FAILURES,
-      shouldStop: () => Date.now() > deadline,
+      now: Date.now,
+      deadline: Date.now() + REPAIR_BUDGET_MS,
     });
     return NextResponse.json({ ok: true, ...run });
   } catch (err) {
