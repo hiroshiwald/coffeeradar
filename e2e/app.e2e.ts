@@ -5,7 +5,7 @@ import { FRESH_COFFEES, MOVED_COFFEE } from "./mockSites";
 import { OWNER } from "./setup";
 import {
   appUrl, basicAuth, chromium, db, failureCount, getJson, runCron, runTriage,
-  sessionCookie, sites, sourceByName, useOnlyMockSources,
+  sessionCookie, setDatabaseOutage, sites, sourceByName, useOnlyMockSources,
 } from "./helpers";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -324,5 +324,23 @@ describe("Quick Add by store URL", () => {
     await form.getByRole("button", { name: "Discover + Add" }).click();
     await page.getByText(`Discovered feed via common path: ${sites.fresh.feed}`).waitFor();
     expect((await sourceByName(name))?.url).toBe(sites.fresh.feed);
+  });
+});
+
+// Last, because it switches the database off. The session cookie needs no
+// database, so the home page renders and fails on its own database read.
+describe("database outage", () => {
+  it("shows a plain error page with a Try again button that recovers", async () => {
+    const page = await (await signedInContext()).newPage();
+    await setDatabaseOutage(true);
+    try {
+      await page.goto(appUrl);
+      await page.getByText("This page could not load.").waitFor();
+      await page.getByText("Try again in a few minutes.").waitFor();
+    } finally {
+      await setDatabaseOutage(false);
+    }
+    await page.getByRole("button", { name: "Try again" }).click();
+    await page.getByPlaceholder("Search coffees, roasters, notes...").waitFor();
   });
 });

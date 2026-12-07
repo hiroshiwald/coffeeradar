@@ -60,6 +60,12 @@ export async function useOnlyMockSources(): Promise<void> {
   await db().batch([{ sql: "DELETE FROM feed_sources", args: [] }, ...rows]);
 }
 
+// Turns the test database's outage switch on or off (e2e/hrana-server.mjs).
+export async function setDatabaseOutage(on: boolean): Promise<void> {
+  const res = await fetch(`${inject("dbUrl")}/outage/${on ? "on" : "off"}`, { method: "POST" });
+  if (res.status !== 200) throw new Error(`outage switch returned ${res.status}`);
+}
+
 export async function sourceByName(name: string): Promise<{ url: string; enabled: boolean } | undefined> {
   const res = await getJson("/api/admin/sources", basicAuth());
   return res.body.sources.find((s: { name: string }) => s.name === name);

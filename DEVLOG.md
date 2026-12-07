@@ -1083,3 +1083,9 @@ An 8-lens adversarial review raised 32 findings; each went to 3 independent skep
 - **Why**: the owner wants to check a suggested feed and the site before "Approve & replace" or "Delete source".
 - **Open question for the owner**: a feed link shows raw XML in a browser. A "Preview" button that lists the newest coffees in the suggested feed (server side, existing parser) is proposed, not built.
 - **Tests**: `httpUrl.test.ts` (9). E2E: the Recommend add card links the suggested feed (href, target, rel) and the deletion card links the site. `npm test` 409/409, E2E 28/28, build clean.
+
+### 2026-12-07 — Friendly error page
+- **Changed**: new `src/app/error.tsx`, a client component that says "This page could not load. Try again in a few minutes." Its "Try again" button calls `router.refresh()` and then `reset()` in one transition, because the failed render came from the server and `reset()` alone re-renders the same failed payload. It logs the error to the browser console.
+- **Why**: during a database outage the owner can sign in, but the home page reads the tip link settings from the database, so visitors and the owner saw the generic Next.js error page.
+- **Not added**: `global-error.tsx`. It only catches errors in the root layout, which reads no data.
+- **Tests**: `e2e/hrana-server.mjs` has a switch (`POST /outage/on`, `/outage/off`) that makes every query answer 503. The last E2E step signs in, turns the switch on, expects the new page, turns it off, clicks "Try again" and expects the coffee list. E2E 29/29, `npm test` 409/409, build clean.

@@ -137,9 +137,18 @@ function send(res, status, payload) {
   res.end(JSON.stringify(payload));
 }
 
+// Test switch: POST /outage/on makes every query fail, as in a database outage,
+// until POST /outage/off.
+let outage = false;
+
 const server = http.createServer((req, res) => {
   if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true });
+  if (req.method === "POST" && (req.url === "/outage/on" || req.url === "/outage/off")) {
+    outage = req.url === "/outage/on";
+    return send(res, 200, { outage });
+  }
   if (req.method !== "POST" || req.url !== "/v2/pipeline") return send(res, 404, { error: "not found" });
+  if (outage) return send(res, 503, { error: "database outage (test switch)" });
   const chunks = [];
   req.on("data", (chunk) => chunks.push(chunk));
   req.on("end", () => {

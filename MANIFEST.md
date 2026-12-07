@@ -40,6 +40,7 @@
 | `src/app/roasters/page.tsx` | Roasters page — auth guard, loads sources via `listEnabledMasterSources()` | Server component |
 | `src/app/owner/feeds/page.tsx` | Admin panel orchestrator — delegates to extracted hooks and components | Client component |
 | `src/app/layout.tsx` | Root layout | Server component |
+| `src/app/error.tsx` | Error page for any page that fails to render, for example during a database outage; "Try again" refreshes and re-renders | Client component |
 | `src/app/api/coffees/route.ts` | Public API — serves cached coffees, optional manual refresh | `GET` handler |
 | `src/app/api/cron/route.ts` | Cron endpoint — fetches all feeds, persists, cleans old data | `GET` handler (bearer token auth) |
 | `src/app/api/cron/triage/route.ts` | Daily automatic feed repair — `runRepair()` with auto-apply | `GET` handler (requires `CRON_SECRET`) |

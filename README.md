@@ -247,7 +247,7 @@ Current suites in `src/lib/__tests__/`:
 - `e2e/hrana-server.mjs`, a small libSQL HTTP server on a temporary SQLite file. The app's database client speaks only HTTP, so a file URL does not work.
 - `e2e/mockSites.ts`, four local roaster sites: one working feed, one moved feed, one dead site (nothing listens on its port), and one site behind bot protection (503 with a challenge page).
 
-The tests cover the owner Basic Auth guard and the cross-site write check, visitor login, its error message, and the redirect check (including `/.//host`), the cron routes, the 30-day display window and search, failure reasons, the Run Cron and Rescan buttons and their error messages, automatic repair with Undo, and Quick Add by store URL. They need Node 22 or later (`node:sqlite`) and Playwright with Chromium installed, because Playwright is loaded at run time and is not a project dependency. Setup prints the folder that holds the logs and the database.
+The tests cover the owner Basic Auth guard and the cross-site write check, visitor login, its error message, and the redirect check (including `/.//host`), the cron routes, the 30-day display window and search, failure reasons, the Run Cron and Rescan buttons and their error messages, automatic repair with Undo, Quick Add by store URL, and the error page during a database outage (a switch in `e2e/hrana-server.mjs`). They need Node 22 or later (`node:sqlite`) and Playwright with Chromium installed, because Playwright is loaded at run time and is not a project dependency. Setup prints the folder that holds the logs and the database.
 
 ---
 
