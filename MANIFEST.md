@@ -18,10 +18,10 @@
 | `src/lib/feedParserHelpers.ts` | Pure extraction helpers for XML text, images, prices, and entry links | `deepText()`, `extractImage()`, `extractProductType()`, `extractShopifyPrice()`, `extractShopifyTags()`, `resolveLink()` |
 | `src/lib/heuristics.ts` | Coffee metadata detection — type, process, tasting notes, price, merch | `detectType()`, `detectProcess()`, `extractNotes()`, `extractPrice()`, `isMerchandise()` |
 | `src/lib/heuristicsData.ts` | Static vocabularies — origins, processes, note words, merch keywords | `ORIGINS`, `PROCESS_MAP`, `NOTE_PATTERNS`, `NOTE_WORDS`, `TEXTURE_NOTE_WORDS`, `MERCH_KEYWORDS`, `MERCH_PRODUCT_TYPES` |
-| `src/lib/feedDiscovery.ts` | Discovers feed URLs from store URLs via autodiscovery and common paths | `discoverFeedFromStoreUrl()` |
+| `src/lib/feedDiscovery.ts` | Discovers feed URLs from store URLs via autodiscovery and common paths; fetches each step's candidates at once, about 15 s at worst | `discoverFeedFromStoreUrl()` |
 | `src/lib/feedTriage.ts` | Two-step triage for one failed feed — reachability check then feed probing | `triageFailedFeed()`, `buildFeedUrls()` |
 | `src/lib/feedRepair.ts` | Bounded repair runner for failed feeds — picks candidates, triages, validates, saves cards or applies changes | `runRepair()`, `decideRepair()`, `selectCandidates()`, `undoAutoReplace()`, `REPAIR_BUDGET_MS`, `FEED_REPAIR_BUDGET_MS`, `AUTO_REPLACE_MIN_FAILURES`, `AUTO_DISABLE_MIN_FAILURES` |
-| `src/lib/feedValidator.ts` | Validates feed URL returns parseable XML with entries | `isValidFeedUrl()` |
+| `src/lib/feedValidator.ts` | Validates feed URL returns parseable XML with entries; bounded fetch shared with feedDiscovery | `validateFeedUrl()`, `fetchBody()` |
 | `src/lib/coffeeFilters.ts` | Client-side filtering and sorting logic | `filterCoffees()`, `sortCoffees()`, `countNotes()` |
 | `src/lib/roasterSummary.ts` | Joins feed sources to coffees for the roasters index | `summarizeRoasters()`, `countActive()`, `groupLetter()`, `groupByLetter()` |
 | `src/lib/tipUrl.ts` | Validates the optional tip URL | `getTipUrl()` |
@@ -35,14 +35,14 @@
 | `src/lib/safeRedirect.ts` | Keeps the `/login?redirect=` target on this site | `safeRedirectPath()` |
 | `src/lib/fallback.ts` | Demo data when feeds are unavailable | `FALLBACK_COFFEES` |
 | `src/app/page.tsx` | Home page — renders coffee table with auth guard | Server component |
-| `src/app/login/page.tsx` | Login page | Server component |
+| `src/app/login/page.tsx` | Login page; shows an error and re-enables the button on any failed reply | Client component |
 | `src/app/roasters/page.tsx` | Roasters page — auth guard, loads sources via `listEnabledMasterSources()` | Server component |
 | `src/app/owner/feeds/page.tsx` | Admin panel orchestrator — delegates to extracted hooks and components | Client component |
 | `src/app/layout.tsx` | Root layout | Server component |
 | `src/app/api/coffees/route.ts` | Public API — serves cached coffees, optional manual refresh | `GET` handler |
 | `src/app/api/cron/route.ts` | Cron endpoint — fetches all feeds, persists, cleans old data | `GET` handler (bearer token auth) |
 | `src/app/api/cron/triage/route.ts` | Daily automatic feed repair — `runRepair()` with auto-apply | `GET` handler (requires `CRON_SECRET`) |
-| `src/app/api/auth/login/route.ts` | Login endpoint — validates credentials, sets session cookie | `POST` handler |
+| `src/app/api/auth/login/route.ts` | Login endpoint — validates credentials (owner first, without the database), sets session cookie, 503 JSON when the user store fails | `POST` handler |
 | `src/app/api/auth/logout/route.ts` | Logout endpoint — clears session cookie | `POST` handler |
 | `src/app/api/admin/sources/route.ts` | Admin source management — CRUD, discovery, triage, suggestions; POST dispatches to 9 module-private action handlers | `GET`, `POST` handlers |
 | `src/app/api/admin/sources/csv/route.ts` | Exports source list as CSV | `GET` handler |

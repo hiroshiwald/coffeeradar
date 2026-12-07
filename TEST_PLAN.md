@@ -47,7 +47,8 @@ refactor added, and the manual smoke checklist used before deploys.
 | `lib/db.ts` | ✅ NEW | `chunkedBatchInsert` (no-op, single, multi, exact, error) |
 | `lib/db.ts` `ensureDbInit` | ✅ | One schema setup for parallel callers, retry after a failure (`dbInit.test.ts`) |
 | `lib/siteAuth.ts` | ✅ NEW | `isAuthData` type guard |
-| `lib/feedDiscovery.ts` | partial | Logger now wired; expand fixture coverage later |
+| `lib/feedDiscovery.ts` | ✅ | Linked feed, earliest common path, 10-link cap, stalled site ends after two timeouts |
+| `app/api/auth/login/route.ts` | ✅ | Owner sign-in with the database down, JSON 503 for others, 401 |
 | `lib/coffeeFilters.ts` | ✅ | Search, filter, sort |
 | `lib/formatters.ts` | ✅ | Date / time-ago |
 | `lib/noteColors.ts` | ✅ | Note → class mapping |

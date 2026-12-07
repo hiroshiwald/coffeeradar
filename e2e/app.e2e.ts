@@ -114,6 +114,18 @@ describe("visitor login", () => {
     await page.waitForURL((url: URL) => url.pathname === "/roasters");
   });
 
+  it("shows an error and lets the visitor try again when sign-in gets no JSON reply", async () => {
+    const page = await (await browser.newContext()).newPage();
+    await page.route(`${appUrl}/api/auth/login`, (route: any) =>
+      route.fulfill({ status: 502, contentType: "text/html", body: "<html>Bad Gateway</html>" }));
+    await page.goto(`${appUrl}/login`);
+    await page.getByPlaceholder("Username").fill(OWNER.username);
+    await page.getByPlaceholder("Password").fill(OWNER.password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByText("Sign-in failed: the server did not answer. Try again in a few minutes.").waitFor();
+    await expect.poll(() => page.getByRole("button", { name: "Sign in" }).isEnabled(), { timeout: 10_000 }).toBe(true);
+  });
+
   it.each(["//evil.example/steal", "/.//evil.example/steal"])("ignores a redirect to another site: %s", async (target) => {
     const page = await (await browser.newContext()).newPage();
     await page.goto(`${appUrl}/login?redirect=${encodeURIComponent(target)}`);
@@ -281,5 +293,18 @@ describe("daily automatic repair (/api/cron/triage)", () => {
     const page = await ownerPage();
     await cardFor(page, "Site looks dead: automatic repair is off for this feed").waitFor();
     expect(await cardFor(page, "Turned off automatically").count()).toBe(0);
+  });
+});
+
+// Last, because it writes to the feed list: the found feed is Fresh Roaster's own.
+describe("Quick Add by store URL", () => {
+  it("finds a store's feed from its address", async () => {
+    const page = await ownerPage();
+    const form = page.locator("form").filter({ hasText: "Quick Add by Roaster Store URL" });
+    await form.getByPlaceholder("Roaster name").fill(sites.fresh.name);
+    await form.getByPlaceholder("Store URL").fill(sites.fresh.website);
+    await form.getByRole("button", { name: "Discover + Add" }).click();
+    await page.getByText(`Discovered feed via common path: ${sites.fresh.feed}`).waitFor();
+    expect((await sourceByName(sites.fresh.name))?.url).toBe(sites.fresh.feed);
   });
 });

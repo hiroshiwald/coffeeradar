@@ -62,27 +62,26 @@ export async function removeSiteUser(username: string): Promise<void> {
   }
 }
 
-export async function validateSiteUser(username: string, password: string): Promise<boolean> {
-  // Check site users store first
-  let user: SiteUser | null;
-  if (hasTurso()) {
-    await ensureDbInit();
-    user = await dbGetSiteUserByUsername(username);
-  } else {
-    user = memGetSiteUserByUsername(username);
-  }
-
-  if (user) {
-    return verifyPassword(password, user.salt, user.passwordHash);
-  }
-
-  // Fall back to owner credentials so the admin can always log in
+function isOwner(username: string, password: string): boolean {
   const ownerUser = process.env.OWNER_USERNAME;
   const ownerPass = process.env.OWNER_PASSWORD;
-  if (ownerUser && ownerPass && username === ownerUser && password === ownerPass) {
-    return true;
-  }
+  if (!ownerUser || !ownerPass) return false;
+  return username === ownerUser && password === ownerPass;
+}
 
-  return false;
+async function findSiteUser(username: string): Promise<SiteUser | null> {
+  if (!hasTurso()) return memGetSiteUserByUsername(username);
+  await ensureDbInit();
+  return dbGetSiteUserByUsername(username);
+}
+
+// The owner is checked first and without the database, so the owner can always
+// sign in, even when the database is down. A database error for anyone else is
+// thrown to the caller.
+export async function validateSiteUser(username: string, password: string): Promise<boolean> {
+  if (isOwner(username, password)) return true;
+  const user = await findSiteUser(username);
+  if (!user) return false;
+  return verifyPassword(password, user.salt, user.passwordHash);
 }
 

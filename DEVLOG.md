@@ -1054,3 +1054,11 @@ An 8-lens adversarial review raised 32 findings; each went to 3 independent skep
 - **Tests**: new E2E step sets the dead feed back on in the database and expects the new title. E2E 26/26, `npm test` 374/374, build clean.
 - **Docs**: README no longer says `sourceStore` memoizes `initDb`.
 - **Not changed, pre-existing**: when Turso is down, `validateSiteUser` throws before it checks the owner credentials, `/api/auth/login` has no try/catch, and the login page leaves the button on "Signing in..." because `res.json()` on a non-JSON reply throws outside a catch. README says "The owner credentials always work as a fallback login", which is not true in that case.
+
+### 2026-12-07 — Sign-in when the database is down; Quick Add time limit
+- **Changed**: `validateSiteUser` checks the owner credentials first, without the database, so the owner can sign in when Turso is down. `/api/auth/login` returns a JSON 503 ("Sign-in is not available right now...") when the user store throws; before, it threw and Next sent an HTML 500. The login page wraps the request in `signIn()`, which never throws, so a non-JSON reply shows "Sign-in failed: the server did not answer..." and re-enables the button; before, it stayed on "Signing in...".
+- **Changed**: `feedDiscovery` (Quick Add by store URL) uses `feedValidator.fetchBody`, so every fetch, body included, ends within 5 seconds. Each step's candidates (linked feeds, then the 11 common paths) are fetched at once and the first valid one in list order wins, so a request takes about 15 seconds at worst; before, up to 12 or more fetches ran one after another with no timeout. At most 10 feed links from the home page are tried.
+- **Behaviour change**: a site user whose username equals `OWNER_USERNAME` can no longer block the owner password; the owner password always signs in.
+- **Tests**: new `feedDiscovery.test.ts` (4) and `loginRoute.test.ts` (4). E2E: login page with a 502 HTML reply, and Quick Add of a mock store at the end of the suite. `npm test` 382/382, E2E 28/28, build clean.
+- **Docs**: MANIFEST listed `isValidFeedUrl()` for `feedValidator` (the export is `validateFeedUrl()`) and called the login page a server component; both corrected.
+- **Gotcha**: the owner page has two "Roaster name" boxes (Quick Add and Manual Add), so the E2E step scopes its locators to the Quick Add form.

@@ -30,7 +30,8 @@ interface FetchedBody {
 // One timeout covers the headers and the body, as in feedFetcher's fetchOne,
 // so a feed that passes here can also be read by the daily refresh. A network
 // error, a timeout or a broken body is a failure of this URL, not of the caller.
-async function fetchBody(url: string): Promise<FetchedBody | null> {
+// feedDiscovery uses it too.
+export async function fetchBody(url: string): Promise<FetchedBody | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FEED_TIMEOUT_MS);
   try {
@@ -46,7 +47,7 @@ async function fetchBody(url: string): Promise<FetchedBody | null> {
     if (!res.ok) return { ok: false, status: res.status, body: "" };
     return { ok: true, status: res.status, body: await res.text() };
   } catch (err) {
-    logger.warn("feedValidator: fetch failed", { url, err });
+    logger.warn("fetchBody: fetch failed", { url, err });
     return null;
   } finally {
     clearTimeout(timer);

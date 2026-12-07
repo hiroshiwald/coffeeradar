@@ -93,7 +93,7 @@ There are two tiers of authentication:
 | Can add/remove users | Yes | No |
 | Can be deleted | No (env var) | Yes (from admin panel) |
 
-The owner credentials always work as a fallback login. Site users are stored in the database (Turso) or local file (`data/local-auth.json`).
+The owner credentials always work as a fallback login, even when the database is down, because they are checked before the database. Site users are stored in the database (Turso) or local file (`data/local-auth.json`).
 
 ### Managing users
 
@@ -234,6 +234,8 @@ Current suites in `src/lib/__tests__/`:
 - `tipLinkStore.test.ts` — Tip link settings fallback without Turso
 - `cronTriageRoute.test.ts` — `/api/cron/triage` auth and run
 - `adminSourcesRoute.test.ts` — Rescan options and errors, Undo input checks
+- `feedDiscovery.test.ts` — Quick Add feed discovery and its time limit
+- `loginRoute.test.ts` — Sign-in with the database down
 
 ### End-to-end tests
 
@@ -242,7 +244,7 @@ Current suites in `src/lib/__tests__/`:
 - `e2e/hrana-server.mjs`, a small libSQL HTTP server on a temporary SQLite file. The app's database client speaks only HTTP, so a file URL does not work.
 - `e2e/mockSites.ts`, three local roaster sites: one working feed, one moved feed, and one dead site.
 
-The tests cover the owner Basic Auth guard and the cross-site write check, visitor login and the redirect check (including `/.//host`), the cron routes, the 30-day display window and search, failure reasons, the Run Cron and Rescan buttons and their error messages, and automatic repair with Undo. They need Node 22 or later (`node:sqlite`) and Playwright with Chromium installed, because Playwright is loaded at run time and is not a project dependency. Setup prints the folder that holds the logs and the database.
+The tests cover the owner Basic Auth guard and the cross-site write check, visitor login, its error message, and the redirect check (including `/.//host`), the cron routes, the 30-day display window and search, failure reasons, the Run Cron and Rescan buttons and their error messages, automatic repair with Undo, and Quick Add by store URL. They need Node 22 or later (`node:sqlite`) and Playwright with Chromium installed, because Playwright is loaded at run time and is not a project dependency. Setup prints the folder that holds the logs and the database.
 
 ---
 
