@@ -219,7 +219,7 @@ Current suites in `src/lib/__tests__/`:
 - `apiResponse.test.ts` — `/api/coffees` response validation at the client boundary
 - `feedFetcher.test.ts` — Concurrent feed fetch orchestration
 - `coffeeFilters.test.ts` — Client-side filtering logic
-- `formatters.test.ts` — Date and text formatting utilities
+- `formatters.test.ts` — Date and text formatting utilities, including the Preview line
 - `noteColors.test.ts` — Tasting note color mapping
 - `heuristics.test.ts` — Coffee type and process heuristics
 - `heuristicsHelpers.test.ts` — Tokenization, noise filtering, and case normalization
@@ -234,7 +234,7 @@ Current suites in `src/lib/__tests__/`:
 - `feedRepair.test.ts` — Repair decisions, candidate selection, bounded runs, Undo
 - `tipUrl.test.ts` — Tip URL validation
 - `httpUrl.test.ts` — Only http and https addresses become links on repair cards
-- `feedPreview.test.ts` — Preview order, merchandise filter, coffee count, and the reasons for a feed that cannot be read
+- `feedPreview.test.ts` — Preview order, merchandise filter, coffee count, and the reasons for a feed that cannot be read or is a web page
 - `tipLink.test.ts` — Tip link gating and admin input validation
 - `tipLinkStore.test.ts` — Tip link settings fallback without Turso
 - `cronTriageRoute.test.ts` — `/api/cron/triage` auth and run

@@ -21,7 +21,7 @@
 | `src/lib/feedDiscovery.ts` | Discovers feed URLs from store URLs via autodiscovery and common paths; fetches each step's candidates at once, about 15 s at worst | `discoverFeedFromStoreUrl()` |
 | `src/lib/feedTriage.ts` | Two-step triage for one failed feed: home-page check (alive, dead on strong evidence only, or blocked), then feed probing | `triageFailedFeed()`, `buildFeedUrls()` |
 | `src/lib/feedRepair.ts` | Bounded repair runner for failed feeds — picks candidates, triages, validates, saves cards or applies changes | `runRepair()`, `decideRepair()`, `selectCandidates()`, `undoAutoReplace()`, `REPAIR_BUDGET_MS`, `FEED_REPAIR_BUDGET_MS`, `AUTO_REPLACE_MIN_FAILURES`, `AUTO_DISABLE_MIN_FAILURES` |
-| `src/lib/feedValidator.ts` | Validates feed URL returns parseable XML with entries; bounded fetch shared with feedDiscovery and feedPreview | `validateFeedUrl()`, `fetchBody()`, `isCoffeeEntry()` |
+| `src/lib/feedValidator.ts` | Validates feed URL returns parseable XML with entries; bounded fetch shared with feedDiscovery and feedPreview | `validateFeedUrl()`, `fetchBody()`, `isCoffeeEntry()`, `looksLikeFeed()` |
 | `src/lib/feedPreview.ts` | The newest coffees in a suggested feed, for the owner's Preview button | `previewFeed()`, `PREVIEW_LIMIT` |
 | `src/lib/coffeeFilters.ts` | Client-side filtering and sorting logic | `filterCoffees()`, `sortCoffees()`, `countNotes()` |
 | `src/lib/roasterSummary.ts` | Joins feed sources to coffees for the roasters index | `summarizeRoasters()`, `countActive()`, `groupLetter()`, `groupByLetter()` |
@@ -31,7 +31,7 @@
 | `src/lib/tipLinkStore.ts` | Tip link settings — `site_settings` rows, env default, in-process fallback | `readTipLinkSettings()`, `writeTipLinkSettings()` |
 | `src/lib/apiResponse.ts` | Validates `/api/coffees` and `preview_feed` replies at the client boundary; rejects error statuses and malformed bodies | `readApiResponse()`, `isFeedPreview()` |
 | `src/lib/noteColors.ts` | Maps tasting note names to Tailwind color classes | `getNoteColor()` |
-| `src/lib/formatters.ts` | Date and text formatting utilities | `timeAgo()`, `formatDate()`, `formatHostname()` |
+| `src/lib/formatters.ts` | Date and text formatting utilities | `timeAgo()`, `formatDate()`, `formatHostname()`, `formatPreviewLine()` |
 | `src/lib/logger.ts` | Console wrapper, silent under test | `logger` |
 | `src/lib/refresh.ts` | One full refresh: fetch, store coffees and feed health, clean up | `runRefresh()` |
 | `src/lib/safeRedirect.ts` | Keeps the `/login?redirect=` target on this site | `safeRedirectPath()` |

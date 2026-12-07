@@ -1,6 +1,6 @@
 import { FeedSuggestion } from "@/lib/types";
 import { describeSiteCheck } from "@/lib/feedFilters";
-import { formatDate } from "@/lib/formatters";
+import { formatPreviewLine } from "@/lib/formatters";
 import { toHttpUrl } from "@/lib/httpUrl";
 import { PreviewState, useFeedPreview } from "./useFeedPreview";
 
@@ -88,12 +88,6 @@ const PREVIEW_BUTTON_LABELS: Record<PreviewState["status"], string> = {
   failed: "Hide preview",
 };
 
-// For example "Ethiopia Guji Natural · Dec 6, 2026 · $22.00"; a missing date or price is left out.
-function previewLine(item: { coffee: string; date: string; price: string }): string {
-  const date = item.date ? formatDate(item.date) : "";
-  return [item.coffee, date, item.price].filter((part) => part !== "").join(" · ");
-}
-
 function FeedPreviewBox({ state }: { state: PreviewState }) {
   if (state.status === "hidden" || state.status === "loading") return null;
   const box = "mt-2 p-2 rounded-md bg-white dark:bg-gray-900 border border-emerald-200 dark:border-emerald-800";
@@ -104,7 +98,7 @@ function FeedPreviewBox({ state }: { state: PreviewState }) {
     <div className={box}>
       <p className="text-xs font-medium text-gray-700 dark:text-gray-200 mb-1">Newest coffees in this feed ({items.length} of {total}):</p>
       <ul className="text-xs text-gray-700 dark:text-gray-200">
-        {items.map((item, i) => <li key={i}>{previewLine(item)}</li>)}
+        {items.map((item, i) => <li key={i}>{formatPreviewLine(item)}</li>)}
       </ul>
     </div>
   );

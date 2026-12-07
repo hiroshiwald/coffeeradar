@@ -1,5 +1,5 @@
 import { CoffeeEntry, FeedPreview } from "./types";
-import { fetchBody, isCoffeeEntry } from "./feedValidator";
+import { fetchBody, isCoffeeEntry, looksLikeFeed } from "./feedValidator";
 import { parseFeed } from "./feedParser";
 import { FEED_TIMEOUT_MS } from "./constants";
 
@@ -13,15 +13,17 @@ function newestFirst(a: CoffeeEntry, b: CoffeeEntry): number {
 }
 
 /**
- * The newest coffees a feed would add to the site, so the owner can judge a
- * suggested feed before approving it. The fetch, body included, ends within
- * FEED_TIMEOUT_MS. A feed that cannot be read is a result for the owner, not a
- * thrown error.
+ * The newest coffees in a suggested feed, with their dates, so the owner can
+ * judge it before approving it. The daily refresh adds only coffees from the
+ * last RELEASE_WINDOW_DAYS; the dates let the owner see which ones those are.
+ * The fetch, body included, ends within FEED_TIMEOUT_MS. A feed that cannot be
+ * read is a result for the owner, not a thrown error.
  */
 export async function previewFeed(url: string): Promise<FeedPreviewResult> {
   const res = await fetchBody(url);
   if (!res) return { ok: false, error: `The feed did not answer within ${FEED_TIMEOUT_MS / 1000} seconds, or the connection failed.` };
   if (!res.ok) return { ok: false, error: `The feed answered with an error (HTTP ${res.status}).` };
+  if (!looksLikeFeed(res.body)) return { ok: false, error: "This address did not return a feed. It may have moved or closed." };
   const coffees = parseFeed(res.body, "preview", url).filter(isCoffeeEntry).sort(newestFirst);
   const items = coffees.slice(0, PREVIEW_LIMIT).map((e) => ({ coffee: e.coffee, date: e.date, price: e.price }));
   return { ok: true, preview: { total: coffees.length, items } };

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { timeAgo, formatDate, formatHostname } from "../formatters";
+import { timeAgo, formatDate, formatHostname, formatPreviewLine } from "../formatters";
 
 describe("timeAgo", () => {
   beforeEach(() => {
@@ -60,5 +60,19 @@ describe("formatHostname", () => {
 
   it("returns an empty string for an empty value", () => {
     expect(formatHostname("")).toBe("");
+  });
+});
+
+describe("formatPreviewLine", () => {
+  it("joins the coffee, its date and its price", () => {
+    expect(formatPreviewLine({ coffee: "Kenya", date: "2026-12-06T12:00:00.000Z", price: "$22.00" })).toBe("Kenya · Dec 6, 2026 · $22.00");
+  });
+
+  it("leaves out a missing date instead of showing Invalid Date", () => {
+    expect(formatPreviewLine({ coffee: "Kenya", date: "", price: "$22.00" })).toBe("Kenya · $22.00");
+  });
+
+  it("leaves out a missing price", () => {
+    expect(formatPreviewLine({ coffee: "Kenya", date: "", price: "" })).toBe("Kenya");
   });
 });

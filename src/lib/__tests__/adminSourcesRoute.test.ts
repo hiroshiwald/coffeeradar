@@ -116,6 +116,7 @@ describe("POST /api/admin/sources preview_feed", () => {
   it.each([
     ["no card offers it", []],
     ["the card is not a recommend_add card", [card("manual_review")]],
+    ["the recommend_add card offers a different feed", [{ ...card("recommend_add"), suggestedFeedUrl: "https://other.example/feed.atom" }]],
   ])("refuses a feed when %s, without fetching it", async (_name, cards) => {
     mocks.listFeedSuggestions.mockResolvedValue(cards);
     const res = await POST(post({ action: "preview_feed", url: FEED }));

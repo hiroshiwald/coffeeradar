@@ -61,7 +61,8 @@ export function FeedSuggestionCard({
   if (suggestion.reason === "owner_kept") return <OwnerKeptCard {...props} />;
 
   if (suggestion.reason === "recommend_add" && suggestion.preflightOk && suggestion.suggestedFeedUrl) {
-    return <RecommendAddCard {...props} />;
+    // Keyed by the feed, so a preview of an earlier suggested feed is dropped when the card changes.
+    return <RecommendAddCard key={suggestion.suggestedFeedUrl} {...props} />;
   }
   if (suggestion.reason === "site_dead") return <RecommendDeletionCard {...props} />;
   if (suggestion.reason === "manual_review") return <ManualReviewCard {...props} />;

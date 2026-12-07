@@ -1106,3 +1106,11 @@ An 8-lens adversarial review raised 32 findings; each went to 3 independent skep
 - **Guard**: `preview_feed` reads only a feed that a `recommend_add` card offers (404 otherwise), so the owner endpoint never fetches an address it is simply given. Triage already fetched that feed from the server, so the preview adds no new exposure.
 - **Tests**: new `feedPreview.test.ts` (5), route cases (4 kinds), `isFeedPreview` cases. E2E: Preview on the moved site's card shows "Newest coffees in this feed (1 of 1):" and the coffee with its date and price, and Hide preview removes it. `npm test` 431/431, E2E 29/29, build clean.
 - **Gotcha**: `formatDate("")` returns "Invalid Date" (`toLocaleDateString` does not throw), so the card leaves out a missing date before formatting.
+
+### 2026-12-07 — Review fixes on Preview
+- **Source**: an adversarial review workflow (2 reviewers, 2 verifiers) on the Preview commit. All 5 findings were confirmed and are fixed here.
+- **Changed**: a feed address that answers 200 with a web page or an empty body (a closed store's password page, for example) showed "This feed has no coffees right now." `previewFeed` now answers "This address did not return a feed. It may have moved or closed." (502). The check is the new `feedValidator.looksLikeFeed`, which `validateFeedUrl` also uses for `not_feed`.
+- **Changed**: the Recommend add card is keyed by its suggested feed, so a preview of an earlier feed is dropped when a repair run rewrites the card while the page is open.
+- **Changed**: the preview line moved from the card to `formatters.formatPreviewLine`, with tests for a missing date and a missing price. The `previewFeed` doc comment no longer says the site would add every listed coffee: the refresh adds only coffees from the last 30 days, and the listed dates show which ones.
+- **Tests**: a route case where the recommend_add card offers a different feed (404, no fetch). Removing `c.suggestedFeedUrl === url` from the guard now fails it; before, every test still passed. `npm test` 437/437, E2E 29/29, build clean.
+- **Not tested**: the card key. The unit tests run in Node with no component setup, and an E2E check would need a repair run to rewrite a card while the page is open.

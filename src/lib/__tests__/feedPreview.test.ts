@@ -67,6 +67,16 @@ describe("previewFeed", () => {
     expect(await previewFeed(FEED)).toEqual({ ok: false, error: "The feed answered with an error (HTTP 404)." });
   });
 
+  it.each([
+    ["a web page", "<!DOCTYPE html><html><body>Opening soon</body></html>"],
+    ["an empty body", ""],
+  ])("says when the address returns %s instead of a feed", async (_name, body) => {
+    fetchBody.mockResolvedValue({ ok: true, status: 200, body });
+    expect(await previewFeed(FEED)).toEqual({
+      ok: false, error: "This address did not return a feed. It may have moved or closed.",
+    });
+  });
+
   it("returns an empty preview for a feed with no coffees", async () => {
     fetchBody.mockResolvedValue({ ok: true, status: 200, body: atom([]) });
     expect(await previewFeed(FEED)).toEqual({ ok: true, preview: { total: 0, items: [] } });
