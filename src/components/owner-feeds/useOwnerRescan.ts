@@ -11,7 +11,7 @@ export function useOwnerRescan({ fetchSources, setStatusMessage }: UseOwnerResca
 
   async function handleRescanFailed() {
     setRescanning(true);
-    setStatusMessage("Checking failed feeds (up to about 40 seconds)...");
+    setStatusMessage("Checking failed feeds (up to about a minute)...");
     try {
       const res = await fetch("/api/admin/sources", {
         method: "POST",

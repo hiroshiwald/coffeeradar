@@ -1,5 +1,5 @@
 import { FeedFailure, FeedSource, RepairAction, RepairOutcome } from "./types";
-import { triageFailedFeed, TriageStatus } from "./feedTriage";
+import { triageFailedFeed, TriageResult, TriageStatus } from "./feedTriage";
 import { validateFeedUrl } from "./feedValidator";
 import {
   FeedSuggestionRow,
@@ -54,6 +54,8 @@ export interface RepairCandidate {
   checkedAt: string;
   // The reason on the feed's current card, if any.
   prevReason: string | null;
+  // The feed a recommend_add card offers; null for every other card.
+  prevFeedUrl: string | null;
 }
 
 export interface RepairRun {
@@ -110,9 +112,29 @@ export function selectCandidates(
       failures: Math.max(1, failures[s.url]?.count ?? 1),
       checkedAt: rows.get(s.url)?.checkedAt ?? "",
       prevReason: rows.get(s.url)?.reason ?? null,
+      prevFeedUrl: offeredFeed(rows.get(s.url)),
     }))
     .filter((c) => c.failures >= minFailures)
     .sort((a, b) => a.checkedAt.localeCompare(b.checkedAt));
+}
+
+// Other cards keep other URLs in suggested_feed_url (Undo's original feed).
+function offeredFeed(row: FeedSuggestionRow | undefined): string | null {
+  if (row?.reason !== "recommend_add") return null;
+  return row.suggestedFeedUrl;
+}
+
+// Out of this feed's own time is a final result, so the feed gets a card and
+// moves back in the queue. A feed found on an earlier check stays the
+// suggestion if it still validates. Only the run's deadline leaves a feed unfinished.
+function settleTriage(
+  triage: TriageResult,
+  prevFeedUrl: string | null,
+  runStopped: boolean,
+): { status: TriageStatus; newUrl?: string } {
+  if (triage.status !== "incomplete" || runStopped) return { status: triage.status, newUrl: triage.discoveredFeedUrl };
+  if (prevFeedUrl) return { status: "recommend_add", newUrl: prevFeedUrl };
+  return { status: "manual_review" };
 }
 
 async function repairOne(candidate: RepairCandidate, opts: RepairOptions): Promise<RepairOutcome> {
@@ -124,10 +146,7 @@ async function repairOne(candidate: RepairCandidate, opts: RepairOptions): Promi
   if ((await validateFeedUrl(source.url)).ok) return { ...base, action: "recovered" };
 
   const triage = await triageFailedFeed(source, () => runStopped() || opts.now() > feedDeadline);
-  // Out of this feed's own time is a final result, so the feed gets a card and
-  // moves back in the queue. Only the run's deadline leaves it unfinished.
-  const status = triage.status === "incomplete" && !runStopped() ? "manual_review" : triage.status;
-  const newUrl = triage.discoveredFeedUrl;
+  const { status, newUrl } = settleTriage(triage, candidate.prevFeedUrl, runStopped());
   // Triage accepts any feed with one entry; require what the site shows.
   const candidateValid = newUrl ? (await validateFeedUrl(newUrl)).ok : false;
   const action = decideRepair({ triage: status, candidateValid, failures, autoApply: opts.autoApply, prevReason });
@@ -174,9 +193,6 @@ async function applyOutcome(source: FeedSource, outcome: RepairOutcome): Promise
   if (action === "incomplete") return;
   if (action === "recovered") return markRecovered(source);
   if (action === "auto_replaced" && newUrl) return replaceSource(source, newUrl);
-  if (action === "auto_disabled") {
-    await addOrUpdateMasterSource({ ...source, enabled: false });
-  }
   const offersFeed = action === "recommend_add";
   await upsertFeedSuggestion({
     sourceUrl: source.url,
@@ -184,6 +200,8 @@ async function applyOutcome(source: FeedSource, outcome: RepairOutcome): Promise
     preflightOk: offersFeed,
     reason: action,
   });
+  // The hands-off card goes first, so a failed disable leaves the feed on and alone.
+  if (action === "auto_disabled") await addOrUpdateMasterSource({ ...source, enabled: false });
 }
 
 async function loadCandidates(minFailures: number): Promise<{ candidates: RepairCandidate[]; sourceUrls: string[] }> {

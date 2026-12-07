@@ -86,6 +86,7 @@ describe("POST /api/admin/sources undo_auto_replace", () => {
     { currentUrl: "" },
     { name: " " },
     { website: undefined },
+    { currentUrl: "https://a.example/collections/coffee.atom" },
   ])("rejects %j with 400 and changes nothing", async (override) => {
     const res = await POST(post({ ...valid, ...override }));
     expect(res.status).toBe(400);

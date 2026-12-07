@@ -213,6 +213,20 @@ describe("owner page: failure reasons, Run Cron and Rescan", () => {
     await page.getByText(sites.moved.name).first().waitFor();
     expect(await cardFor(page, "Recommend add: discovered working feed").count()).toBe(0);
   });
+
+  it("reloads the list after a Rescan whose reply fails", async () => {
+    const page = await ownerPage();
+    // The server runs the scan and saves its cards; only the reply to the browser fails.
+    await page.route(`${appUrl}/api/admin/sources`, async (route: any) => {
+      if (route.request().method() !== "POST") return route.continue();
+      await route.fetch();
+      return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "Rescan failed: test" }) });
+    });
+    await page.getByRole("button", { name: /^Failed \(/ }).click();
+    await page.getByRole("button", { name: "Rescan failed feeds" }).click();
+    await page.getByText("Rescan failed: test").waitFor();
+    await cardFor(page, "Recommend add: discovered working feed").waitFor();
+  });
 });
 
 describe("daily automatic repair (/api/cron/triage)", () => {

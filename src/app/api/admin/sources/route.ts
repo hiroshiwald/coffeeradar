@@ -80,6 +80,10 @@ async function handleUndoAutoReplace(body: Record<string, unknown>) {
   if (!isValidUrl(currentUrl) || !isValidUrl(originalUrl) || !isNonEmptyString(name) || !isValidUrl(website)) {
     return NextResponse.json({ error: "currentUrl, originalUrl and website must be valid URLs, name must be a non-empty string" }, { status: 400 });
   }
+  // Equal URLs would restore the feed and then remove it.
+  if (currentUrl === originalUrl) {
+    return NextResponse.json({ error: "currentUrl and originalUrl must differ" }, { status: 400 });
+  }
   await undoAutoReplace({ currentUrl, originalUrl, name, website });
   const sources = await listMasterSources();
   const suggestions = hasTurso() ? await listFeedSuggestions() : [];

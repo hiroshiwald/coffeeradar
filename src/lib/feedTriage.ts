@@ -75,8 +75,8 @@ interface FetchOutcome {
 }
 
 // The timeout signal is never cleared, so it also ends the callers' later body
-// reads. That keeps every probe inside FEED_TIMEOUT_MS, which the repair
-// runner's time budget assumes.
+// reads. That keeps every fetch, body included, inside FEED_TIMEOUT_MS, which
+// the repair runner's time budget assumes. A probe is two fetches (HEAD, then GET).
 async function safeFetch(url: string, method: "GET" | "HEAD" = "GET"): Promise<FetchOutcome> {
   try {
     const res = await fetch(url, {

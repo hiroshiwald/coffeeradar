@@ -48,8 +48,8 @@ function opts(over: Partial<RepairOptions> = {}): RepairOptions {
   return { autoApply: true, minFailures: 1, now: () => clock.t, deadline: 35_000, ...over };
 }
 
-function row(sourceUrl: string, reason: string, checkedAt = "2026-12-01 00:00:00"): FeedSuggestionRow {
-  return { sourceUrl, suggestedFeedUrl: null, suggestedWebsite: null, preflightOk: false, reason, checkedAt };
+function row(sourceUrl: string, reason: string, checkedAt = "2026-12-01 00:00:00", suggestedFeedUrl: string | null = null): FeedSuggestionRow {
+  return { sourceUrl, suggestedFeedUrl, suggestedWebsite: null, preflightOk: false, reason, checkedAt };
 }
 
 function triage(status: TriageResult["status"], discoveredFeedUrl?: string): TriageResult {
@@ -150,6 +150,12 @@ describe("selectCandidates", () => {
       [a.url, "2026-12-05 00:00:00", "manual_review"],
     ]);
   });
+
+  it("takes the offered feed only from a recommend_add card", () => {
+    const rows = [row(a.url, "recommend_add", "2026-12-01 00:00:00", NEW), row(b.url, "site_dead", "2026-12-01 00:00:00", OLD)];
+    const picked = selectCandidates([a, b], allFailed, {}, rows, 1);
+    expect(picked.map((x) => [x.source.url, x.prevFeedUrl])).toEqual([[a.url, NEW], [b.url, null]]);
+  });
 });
 
 describe("runRepair outcomes", () => {
@@ -211,6 +217,16 @@ describe("runRepair outcomes", () => {
     expect(mocks.upsertFeedSuggestion).toHaveBeenCalledWith({
       sourceUrl: OLD, suggestedFeedUrl: null, preflightOk: false, reason: "auto_disabled",
     });
+    const order = (fn: { mock: { invocationCallOrder: number[] } }) => fn.mock.invocationCallOrder[0];
+    expect(order(mocks.upsertFeedSuggestion)).toBeLessThan(order(mocks.addOrUpdateMasterSource));
+  });
+
+  it("leaves a dead site on when the hands-off card cannot be written", async () => {
+    setUpStore(7, [], [row(OLD, "site_dead")]);
+    mocks.triageFailedFeed.mockResolvedValue(triage("recommend_deletion"));
+    mocks.upsertFeedSuggestion.mockRejectedValue(new Error("db down"));
+    await expect(runRepair(opts({ minFailures: 3 }))).rejects.toThrow("db down");
+    expect(mocks.addOrUpdateMasterSource).not.toHaveBeenCalled();
   });
 
   it("only flags a dead site on its first dead check, even after 7 failures", async () => {
@@ -262,6 +278,30 @@ describe("runRepair time limits", () => {
     const run = await runRepair(opts({ deadline: 35_000 }));
     expect(run.outcomes[0].action).toBe("manual_review");
     expect(mocks.upsertFeedSuggestion).toHaveBeenCalledWith(expect.objectContaining({ reason: "manual_review" }));
+  });
+
+  it("keeps an earlier find when a feed runs out of its own time and the find still validates", async () => {
+    setUpStore(3, [NEW], [row(OLD, "recommend_add", "2026-12-01 00:00:00", NEW)]);
+    mocks.triageFailedFeed.mockImplementation(async (_source: FeedSource, stop: () => boolean) => {
+      clock.t += FEED_REPAIR_BUDGET_MS + 1;
+      return triage(stop() ? "incomplete" : "manual_review");
+    });
+    const run = await runRepair(opts({ autoApply: false }));
+    expect(run.outcomes[0]).toEqual(expect.objectContaining({ action: "recommend_add", newUrl: NEW }));
+    expect(mocks.upsertFeedSuggestion).toHaveBeenCalledWith({
+      sourceUrl: OLD, suggestedFeedUrl: NEW, preflightOk: true, reason: "recommend_add",
+    });
+  });
+
+  it("asks for manual review when the earlier find no longer validates", async () => {
+    setUpStore(3, [], [row(OLD, "recommend_add", "2026-12-01 00:00:00", NEW)]);
+    mocks.triageFailedFeed.mockImplementation(async (_source: FeedSource, stop: () => boolean) => {
+      clock.t += FEED_REPAIR_BUDGET_MS + 1;
+      return triage(stop() ? "incomplete" : "manual_review");
+    });
+    const run = await runRepair(opts({ autoApply: false }));
+    expect(run.outcomes[0].action).toBe("manual_review");
+    expect(mocks.validateFeedUrl).toHaveBeenCalledWith(NEW);
   });
 
   it("writes nothing for a feed cut off by the run's deadline", async () => {

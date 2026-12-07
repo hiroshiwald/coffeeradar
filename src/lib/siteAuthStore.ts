@@ -7,7 +7,7 @@
 import { SiteUser } from "./types";
 import {
   hasTurso,
-  initDb,
+  ensureDbInit,
   dbGetSiteUsers,
   dbGetSiteUserByUsername,
   dbAddSiteUser,
@@ -28,7 +28,7 @@ export function hasPersistentSiteAuthStore(): boolean {
 export async function listSiteUsers(): Promise<Omit<SiteUser, "passwordHash" | "salt">[]> {
   let users: SiteUser[];
   if (hasTurso()) {
-    await initDb();
+    await ensureDbInit();
     users = await dbGetSiteUsers();
   } else {
     users = memGetSiteUsers();
@@ -46,7 +46,7 @@ export async function addSiteUser(username: string, password: string): Promise<v
   };
 
   if (hasTurso()) {
-    await initDb();
+    await ensureDbInit();
     await dbAddSiteUser(user);
   } else {
     memAddSiteUser(user);
@@ -55,7 +55,7 @@ export async function addSiteUser(username: string, password: string): Promise<v
 
 export async function removeSiteUser(username: string): Promise<void> {
   if (hasTurso()) {
-    await initDb();
+    await ensureDbInit();
     await dbRemoveSiteUser(username);
   } else {
     memRemoveSiteUser(username);
@@ -66,7 +66,7 @@ export async function validateSiteUser(username: string, password: string): Prom
   // Check site users store first
   let user: SiteUser | null;
   if (hasTurso()) {
-    await initDb();
+    await ensureDbInit();
     user = await dbGetSiteUserByUsername(username);
   } else {
     user = memGetSiteUserByUsername(username);

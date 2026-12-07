@@ -129,7 +129,7 @@ The owner credentials always work as a fallback login. Site users are stored in 
   - `add`
   - `toggle`
   - `remove`
-  - `rescan_failed` (checks failed feeds for about 35 seconds, at most 20 seconds per feed, and writes suggestion cards; it never changes the feed list. The message says how many feeds were not checked yet. Click again to continue.)
+  - `rescan_failed` (writes suggestion cards for failed feeds; it never changes the feed list. It starts no new feed after 35 seconds, and a feed starts no new probe after 20 seconds, so one request can take about 50 seconds. The message says how many feeds were not checked yet. Click again to continue. Without Turso, one request checks every failed feed and saves no cards.)
   - `approve_suggestion`, `dismiss_suggestion`, `delete_dead_source`
   - `undo_auto_replace` (restores a feed the daily repair replaced and turns automatic repair off for it)
 - `GET /api/admin/sources/csv` — Export source list CSV.

@@ -19,7 +19,7 @@ refactor added, and the manual smoke checklist used before deploys.
 | Level | Framework | Where |
 |-------|-----------|-------|
 | Unit | Vitest (node) | `src/lib/__tests__/*.test.ts` |
-| API route | Vitest with mocked DB | (planned — see §9) |
+| API route | Vitest with mocked DB | `adminSourcesRoute.test.ts`, `cronTriageRoute.test.ts` |
 | Component | Vitest + RTL + jsdom | (planned — see §9) |
 | End-to-end | Vitest + Playwright against `next start` | `e2e/app.e2e.ts` (`npm run test:e2e`) |
 | Manual smoke | Manual checklist | §8 |
@@ -45,7 +45,7 @@ refactor added, and the manual smoke checklist used before deploys.
 | `lib/heuristics.ts` | ✅ | Type / process / notes / price |
 | `lib/heuristicsHelpers` | ✅ NEW | `tokenizeNotesSegment`, `filterNoiseTokens`, `normalizeNoteCase` |
 | `lib/db.ts` | ✅ NEW | `chunkedBatchInsert` (no-op, single, multi, exact, error) |
-| `lib/sourceStore.ts` | ✅ NEW | `initDb` memoization |
+| `lib/db.ts` `ensureDbInit` | ✅ | One schema setup for parallel callers, retry after a failure (`dbInit.test.ts`) |
 | `lib/siteAuth.ts` | ✅ NEW | `isAuthData` type guard |
 | `lib/feedDiscovery.ts` | partial | Logger now wired; expand fixture coverage later |
 | `lib/coffeeFilters.ts` | ✅ | Search, filter, sort |
@@ -62,8 +62,8 @@ unit tests assert:
 - `chunkedBatchInsert` produces the same statements as the inline loops it
   replaced (no-op for empty, exact and ragged chunk splits, error
   propagation).
-- `sourceStore` calls `initDb` exactly once across parallel reads, and
-  re-initializes after `__resetSourceStoreInitForTests`.
+- `ensureDbInit` runs `initDb` once for parallel callers and runs it again
+  after a failed attempt (`dbInit.test.ts`).
 - `siteAuth.isAuthData` correctly narrows untyped JSON before any
   property access — replacing the previous `any` cast.
 - `extractImage` falls back through `s:image` → `media:content` →
