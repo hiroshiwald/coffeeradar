@@ -1,8 +1,11 @@
 import { FeedSuggestion } from "@/lib/types";
 import { describeSiteCheck } from "@/lib/feedFilters";
+import { toHttpUrl } from "@/lib/httpUrl";
 
 interface SuggestionCardProps {
   suggestion: FeedSuggestion;
+  // The roaster's site, so the owner can check it before acting.
+  website: string;
   busy: boolean;
   onApprove?: () => void;
   onDismiss: () => Promise<void>;
@@ -12,12 +15,28 @@ interface SuggestionCardProps {
 
 const NEUTRAL_BUTTON = "px-3 py-1 rounded-md bg-gray-200 dark:bg-gray-700 text-xs";
 
-export function AutoReplacedCard({ suggestion, busy, onUndo, onDismiss }: SuggestionCardProps) {
+// Opens in a new tab. Only http(s) addresses become links, because a suggested
+// feed comes from crawled HTML; any other address shows as plain text.
+function UrlLink({ url, label }: { url: string | null; label: string }) {
+  if (!url) return null;
+  const href = toHttpUrl(url);
+  return (
+    <p className="text-xs text-gray-600 dark:text-gray-400 break-all">
+      {label}{" "}
+      {href ? (
+        <a href={href} target="_blank" rel="noopener noreferrer" className="text-sky-700 dark:text-sky-400 underline">{url}</a>
+      ) : url}
+    </p>
+  );
+}
+
+export function AutoReplacedCard({ suggestion, website, busy, onUndo, onDismiss }: SuggestionCardProps) {
   return (
     <div className="mx-4 mb-3 p-3 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50/60 dark:bg-sky-900/10">
       <p className="text-xs font-medium text-sky-800 dark:text-sky-300 mb-1">Replaced automatically</p>
       <p className="text-xs text-gray-600 dark:text-gray-400">The old feed failed several runs in a row. This feed passed validation.</p>
       <p className="text-xs text-gray-500 break-all">old feed: {suggestion.suggestedFeedUrl}</p>
+      <UrlLink label="Site:" url={website} />
       <div className="flex gap-2 mt-2">
         <button onClick={onDismiss} disabled={busy} className="px-3 py-1 rounded-md bg-sky-600 text-white text-xs disabled:opacity-50">Keep new feed</button>
         <button onClick={onUndo} disabled={busy} className={NEUTRAL_BUTTON}>Undo</button>
@@ -28,7 +47,7 @@ export function AutoReplacedCard({ suggestion, busy, onUndo, onDismiss }: Sugges
 
 // The card is written before the feed is turned off, and the owner can turn the
 // feed back on, so the text follows the feed's real state.
-export function AutoDisabledCard({ suggestion, busy, onDismiss, enabled }: SuggestionCardProps & { enabled: boolean }) {
+export function AutoDisabledCard({ suggestion, website, busy, onDismiss, enabled }: SuggestionCardProps & { enabled: boolean }) {
   let title = "Turned off automatically";
   let state = "If you turn the feed back on, automatic repair leaves it alone until you dismiss this card.";
   if (enabled) {
@@ -40,6 +59,7 @@ export function AutoDisabledCard({ suggestion, busy, onDismiss, enabled }: Sugge
       <p className="text-xs font-medium text-red-800 dark:text-red-300 mb-1">{title}</p>
       <p className="text-xs text-gray-600 dark:text-gray-400">The feed failed 7 or more runs in a row, and the site looked dead on the last two checks. {state}</p>
       <p className="text-xs text-gray-600 dark:text-gray-400">Last check: {describeSiteCheck(suggestion.siteCheck)}</p>
+      <UrlLink label="Site:" url={website} />
       <div className="flex gap-2 mt-2">
         <button onClick={onDismiss} disabled={busy} className={NEUTRAL_BUTTON}>Dismiss</button>
       </div>
@@ -59,12 +79,12 @@ export function OwnerKeptCard({ busy, onDismiss }: SuggestionCardProps) {
   );
 }
 
-export function RecommendAddCard({ suggestion, busy, onApprove, onDismiss }: SuggestionCardProps) {
+export function RecommendAddCard({ suggestion, website, busy, onApprove, onDismiss }: SuggestionCardProps) {
   return (
     <div className="mx-4 mb-3 p-3 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-900/10">
       <p className="text-xs font-medium text-emerald-800 dark:text-emerald-300 mb-1">Recommend add: discovered working feed</p>
-      <p className="text-xs text-gray-700 dark:text-gray-200 break-all">→ {suggestion.suggestedFeedUrl}</p>
-      {suggestion.suggestedWebsite && <p className="text-xs text-gray-500 break-all">website: {suggestion.suggestedWebsite}</p>}
+      <UrlLink label="New feed:" url={suggestion.suggestedFeedUrl} />
+      <UrlLink label="Site:" url={suggestion.suggestedWebsite ?? website} />
       <div className="flex gap-2 mt-2">
         <button onClick={onApprove} disabled={busy} className="px-3 py-1 rounded-md bg-emerald-600 text-white text-xs disabled:opacity-50">Approve &amp; replace</button>
         <button onClick={onDismiss} disabled={busy} className="px-3 py-1 rounded-md bg-gray-200 dark:bg-gray-700 text-xs">Dismiss</button>
@@ -73,11 +93,12 @@ export function RecommendAddCard({ suggestion, busy, onApprove, onDismiss }: Sug
   );
 }
 
-export function RecommendDeletionCard({ suggestion, busy, onDismiss, onDelete }: SuggestionCardProps) {
+export function RecommendDeletionCard({ suggestion, website, busy, onDismiss, onDelete }: SuggestionCardProps) {
   return (
     <div className="mx-4 mb-3 p-3 rounded-lg border border-red-200 dark:border-red-800 bg-red-50/60 dark:bg-red-900/10">
       <p className="text-xs font-medium text-red-800 dark:text-red-300 mb-1">Recommend deletion: site appears dead</p>
       <p className="text-xs text-gray-600 dark:text-gray-400">{describeSiteCheck(suggestion.siteCheck)}</p>
+      <UrlLink label="Site:" url={website} />
       <div className="flex gap-2 mt-2">
         <button onClick={onDelete} disabled={busy} className="px-3 py-1 rounded-md bg-red-600 text-white text-xs disabled:opacity-50">Delete source</button>
         <button onClick={onDismiss} disabled={busy} className="px-3 py-1 rounded-md bg-gray-200 dark:bg-gray-700 text-xs">Dismiss</button>
@@ -87,11 +108,12 @@ export function RecommendDeletionCard({ suggestion, busy, onDismiss, onDelete }:
 }
 
 // Cards from before site_check was stored were written only for sites whose home page loaded.
-export function ManualReviewCard({ suggestion, busy, onDismiss }: SuggestionCardProps) {
+export function ManualReviewCard({ suggestion, website, busy, onDismiss }: SuggestionCardProps) {
   return (
     <div className="mx-4 mb-3 p-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40">
       <p className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Manual review needed</p>
       <p className="text-xs text-gray-600 dark:text-gray-400">{describeSiteCheck(suggestion.siteCheck ?? "ok")}</p>
+      <UrlLink label="Site:" url={website} />
       <div className="flex gap-2 mt-2">
         <button onClick={onDismiss} disabled={busy} className="px-3 py-1 rounded-md bg-gray-200 dark:bg-gray-700 text-xs">Dismiss</button>
       </div>

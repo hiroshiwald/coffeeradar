@@ -25,6 +25,7 @@
 | `src/lib/coffeeFilters.ts` | Client-side filtering and sorting logic | `filterCoffees()`, `sortCoffees()`, `countNotes()` |
 | `src/lib/roasterSummary.ts` | Joins feed sources to coffees for the roasters index | `summarizeRoasters()`, `countActive()`, `groupLetter()`, `groupByLetter()` |
 | `src/lib/tipUrl.ts` | Validates the optional tip URL | `getTipUrl()` |
+| `src/lib/httpUrl.ts` | Keeps a URL only if it is http or https, for links built from crawled text | `toHttpUrl()` |
 | `src/lib/tipLink.ts` | Tip link gate — toggle then `getTipUrl()` — and admin input validation | `resolveTipUrl()`, `validateTipLinkInput()`, `TIP_URL_MAX_LENGTH` |
 | `src/lib/tipLinkStore.ts` | Tip link settings — `site_settings` rows, env default, in-process fallback | `readTipLinkSettings()`, `writeTipLinkSettings()` |
 | `src/lib/apiResponse.ts` | Validates a `/api/coffees` response at the client boundary; rejects error statuses and malformed bodies | `readApiResponse()` |

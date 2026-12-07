@@ -218,6 +218,13 @@ describe("owner page: failure reasons, Run Cron and Rescan", () => {
     // Bot protection (503 and a challenge page) is not evidence of a dead site.
     await cardFor(page, "Manual review needed").getByText(/HTTP 503\). It may be down for a while, or it may block automated checks\./).waitFor();
     expect(await cardFor(page, "Recommend deletion: site appears dead").count()).toBe(1);
+    // The owner can open the suggested feed and the site before approving.
+    const feedLink = cardFor(page, "Recommend add: discovered working feed").getByRole("link", { name: sites.moved.replacementFeed });
+    expect(await feedLink.getAttribute("href")).toBe(sites.moved.replacementFeed);
+    expect(await feedLink.getAttribute("target")).toBe("_blank");
+    expect(await feedLink.getAttribute("rel")).toBe("noopener noreferrer");
+    const siteLink = cardFor(page, "Recommend deletion: site appears dead").getByRole("link", { name: sites.dead.website });
+    expect(await siteLink.getAttribute("href")).toBe(sites.dead.website);
     expect((await sourceByName(sites.moved.name))?.url).toBe(sites.moved.feed);
   });
 

@@ -52,7 +52,9 @@ export function FeedSuggestionCard({
     await fetchSources();
   }
 
-  const props = { suggestion, busy, onDismiss, onApprove: handleApprove, onDelete: handleDelete, onUndo: handleUndo };
+  const props = {
+    suggestion, website: source.website, busy, onDismiss, onApprove: handleApprove, onDelete: handleDelete, onUndo: handleUndo,
+  };
 
   if (suggestion.reason === "auto_replaced") return <AutoReplacedCard {...props} />;
   if (suggestion.reason === "auto_disabled") return <AutoDisabledCard {...props} enabled={source.enabled !== false} />;

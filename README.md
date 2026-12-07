@@ -232,6 +232,7 @@ Current suites in `src/lib/__tests__/`:
 - `feedValidator.test.ts` — Feed URL validation
 - `feedRepair.test.ts` — Repair decisions, candidate selection, bounded runs, Undo
 - `tipUrl.test.ts` — Tip URL validation
+- `httpUrl.test.ts` — Only http and https addresses become links on repair cards
 - `tipLink.test.ts` — Tip link gating and admin input validation
 - `tipLinkStore.test.ts` — Tip link settings fallback without Turso
 - `cronTriageRoute.test.ts` — `/api/cron/triage` auth and run
