@@ -49,11 +49,11 @@ export async function sessionCookie(): Promise<string> {
 }
 
 // The app seeds about 300 real roasters on first use. Replace them with the
-// three mock sites so no test depends on the internet.
+// mock sites so no test depends on the internet.
 export async function useOnlyMockSources(): Promise<void> {
   const init = await getJson("/api/admin/sources", basicAuth());
   if (init.status !== 200) throw new Error(`could not initialise the database: ${init.status}`);
-  const rows = [sites.fresh, sites.moved, sites.dead].map((s) => ({
+  const rows = [sites.fresh, sites.moved, sites.dead, sites.blocked].map((s) => ({
     sql: "INSERT INTO feed_sources (name, url, website, enabled) VALUES (?, ?, ?, 1)",
     args: [s.name, s.feed, s.website],
   }));

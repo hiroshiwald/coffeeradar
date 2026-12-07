@@ -1,4 +1,5 @@
 import { FeedSuggestion } from "@/lib/types";
+import { describeSiteCheck } from "@/lib/feedFilters";
 
 interface SuggestionCardProps {
   suggestion: FeedSuggestion;
@@ -27,7 +28,7 @@ export function AutoReplacedCard({ suggestion, busy, onUndo, onDismiss }: Sugges
 
 // The card is written before the feed is turned off, and the owner can turn the
 // feed back on, so the text follows the feed's real state.
-export function AutoDisabledCard({ busy, onDismiss, enabled }: SuggestionCardProps & { enabled: boolean }) {
+export function AutoDisabledCard({ suggestion, busy, onDismiss, enabled }: SuggestionCardProps & { enabled: boolean }) {
   let title = "Turned off automatically";
   let state = "If you turn the feed back on, automatic repair leaves it alone until you dismiss this card.";
   if (enabled) {
@@ -38,6 +39,7 @@ export function AutoDisabledCard({ busy, onDismiss, enabled }: SuggestionCardPro
     <div className="mx-4 mb-3 p-3 rounded-lg border border-red-200 dark:border-red-800 bg-red-50/60 dark:bg-red-900/10">
       <p className="text-xs font-medium text-red-800 dark:text-red-300 mb-1">{title}</p>
       <p className="text-xs text-gray-600 dark:text-gray-400">The feed failed 7 or more runs in a row, and the site looked dead on the last two checks. {state}</p>
+      <p className="text-xs text-gray-600 dark:text-gray-400">Last check: {describeSiteCheck(suggestion.siteCheck)}</p>
       <div className="flex gap-2 mt-2">
         <button onClick={onDismiss} disabled={busy} className={NEUTRAL_BUTTON}>Dismiss</button>
       </div>
@@ -71,11 +73,11 @@ export function RecommendAddCard({ suggestion, busy, onApprove, onDismiss }: Sug
   );
 }
 
-export function RecommendDeletionCard({ busy, onDismiss, onDelete }: SuggestionCardProps) {
+export function RecommendDeletionCard({ suggestion, busy, onDismiss, onDelete }: SuggestionCardProps) {
   return (
     <div className="mx-4 mb-3 p-3 rounded-lg border border-red-200 dark:border-red-800 bg-red-50/60 dark:bg-red-900/10">
       <p className="text-xs font-medium text-red-800 dark:text-red-300 mb-1">Recommend deletion: site appears dead</p>
-      <p className="text-xs text-gray-600 dark:text-gray-400">The root URL is unreachable, returns an error, or redirects off-domain.</p>
+      <p className="text-xs text-gray-600 dark:text-gray-400">{describeSiteCheck(suggestion.siteCheck)}</p>
       <div className="flex gap-2 mt-2">
         <button onClick={onDelete} disabled={busy} className="px-3 py-1 rounded-md bg-red-600 text-white text-xs disabled:opacity-50">Delete source</button>
         <button onClick={onDismiss} disabled={busy} className="px-3 py-1 rounded-md bg-gray-200 dark:bg-gray-700 text-xs">Dismiss</button>
@@ -84,11 +86,12 @@ export function RecommendDeletionCard({ busy, onDismiss, onDelete }: SuggestionC
   );
 }
 
-export function ManualReviewCard({ busy, onDismiss }: SuggestionCardProps) {
+// Cards from before site_check was stored were written only for sites whose home page loaded.
+export function ManualReviewCard({ suggestion, busy, onDismiss }: SuggestionCardProps) {
   return (
     <div className="mx-4 mb-3 p-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40">
       <p className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Manual review needed</p>
-      <p className="text-xs text-gray-600 dark:text-gray-400">Site is alive but no feed could be reconstructed automatically.</p>
+      <p className="text-xs text-gray-600 dark:text-gray-400">{describeSiteCheck(suggestion.siteCheck ?? "ok")}</p>
       <div className="flex gap-2 mt-2">
         <button onClick={onDismiss} disabled={busy} className="px-3 py-1 rounded-md bg-gray-200 dark:bg-gray-700 text-xs">Dismiss</button>
       </div>

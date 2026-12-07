@@ -12,9 +12,9 @@ import { logger } from "./logger";
  *           whitelist) and probing feed extensions on each candidate page.
  *
  * Returns one of four statuses per source:
- *   - "recommend_deletion" → site is dead, admin should delete
+ *   - "recommend_deletion" → strong evidence the site is gone (see checkSite)
  *   - "recommend_add"      → a working feed was found, admin should approve
- *   - "manual_review"      → site is alive but no feed could be reconstructed
+ *   - "manual_review"      → no feed found, or the site did not show its home page
  *   - "incomplete"         → the caller's shouldStop() ended the probe early
  *
  * This module deliberately does NOT call discoverFeedFromStoreUrl from
@@ -38,6 +38,8 @@ export interface TriageResult {
   sourceUrl: string;
   name: string;
   status: TriageStatus;
+  // What the home-page check found, for example "ok", "timeout" or "http_503".
+  siteCheck: string;
   recommendation: string;
   discoveredFeedUrl?: string;
   discoveredWebsite?: string;
@@ -71,7 +73,18 @@ const DEFAULT_HEADERS: Record<string, string> = {
 
 interface FetchOutcome {
   response: Response | null;
-  threw: boolean;
+  // Why the fetch threw; null when a response arrived.
+  failure: string | null;
+}
+
+// Node's fetch puts the system error code on err.cause.
+function fetchFailure(err: unknown): string {
+  if (!(err instanceof Error)) return "network_error";
+  if (err.name === "TimeoutError") return "timeout";
+  const code = (err.cause as { code?: unknown } | undefined)?.code;
+  if (code === "ENOTFOUND") return "dns_not_found";
+  if (code === "ECONNREFUSED") return "connection_refused";
+  return "network_error";
 }
 
 // The timeout signal is never cleared, so it also ends the callers' later body
@@ -86,10 +99,10 @@ async function safeFetch(url: string, method: "GET" | "HEAD" = "GET"): Promise<F
       signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
       cache: "no-store",
     });
-    return { response: res, threw: false };
+    return { response: res, failure: null };
   } catch (err) {
     logger.warn("feedTriage: fetch threw", { url, method, err });
-    return { response: null, threw: true };
+    return { response: null, failure: fetchFailure(err) };
   }
 }
 
@@ -123,71 +136,55 @@ function sameRegistrableDomain(a: string, b: string): boolean {
   return strip(a) === strip(b);
 }
 
-interface SiteAliveResult {
-  alive: boolean;
+// "dead" can lead to deletion and to an automatic turn-off, so it needs strong
+// evidence. "blocked" means the site may be up but did not show us its home
+// page: slow, an error page, bot protection, or a move to another domain.
+type SiteVerdict = "alive" | "dead" | "blocked";
+
+interface SiteCheckResult {
+  verdict: SiteVerdict;
+  // "ok" when alive, otherwise why not, for example "timeout" or "http_503".
   reason: string;
   rootStatus?: number;
   rootFinalHost?: string;
   rootHtml?: string;
 }
 
-/**
- * Classify a response after hard-dead and 5xx statuses have been ruled out.
- * Resolves the final host from the redirect chain and handles offsite
- * redirects, auth-gated responses, other non-ok statuses, and success.
- */
-async function classifyAfterRedirect(
-  res: Response,
-  status: number,
-  rootUrl: string,
-  requestedHost: string,
-): Promise<SiteAliveResult> {
-  let finalHost: string;
+const DEAD_FETCH_FAILURES = new Set(["dns_not_found", "connection_refused"]);
+const DEAD_STATUSES = new Set([404, 410]);
+
+function finalHostOf(res: Response, rootUrl: string): string {
   try {
-    finalHost = new URL(res.url || rootUrl).hostname;
+    return new URL(res.url || rootUrl).hostname;
   } catch {
-    finalHost = requestedHost;
+    return new URL(rootUrl).hostname;
   }
-
-  if (!sameRegistrableDomain(finalHost, requestedHost)) {
-    return { alive: false, reason: "redirected_offsite", rootStatus: status, rootFinalHost: finalHost };
-  }
-
-  // 401/403: site is up but gated — caller should fall through to manual_review.
-  if (status === 401 || status === 403) {
-    return { alive: true, reason: `http_${status}`, rootStatus: status, rootFinalHost: finalHost };
-  }
-
-  if (!res.ok) {
-    return { alive: false, reason: `http_${status}`, rootStatus: status, rootFinalHost: finalHost };
-  }
-
-  const html = await res.text().catch(() => "");
-  return { alive: true, reason: "ok", rootStatus: status, rootFinalHost: finalHost, rootHtml: html };
 }
 
-async function checkSiteAlive(rootUrl: string): Promise<SiteAliveResult> {
-  const requestedHost = new URL(rootUrl).hostname;
-  const outcome = await safeFetch(rootUrl, "GET");
-
-  if (outcome.threw || !outcome.response) {
-    return { alive: false, reason: "network_error" };
+/**
+ * Dead: the domain does not exist, the server refuses connections, or the
+ * home page answers 404 or 410. Anything else that is not a 2xx page on the
+ * same domain is "blocked". Bot protection answers 403, 429 or 503 to server
+ * IPs while the site works in a browser.
+ */
+async function checkSite(rootUrl: string): Promise<SiteCheckResult> {
+  const { response, failure } = await safeFetch(rootUrl, "GET");
+  if (!response) {
+    const reason = failure ?? "network_error";
+    return { verdict: DEAD_FETCH_FAILURES.has(reason) ? "dead" : "blocked", reason };
   }
 
-  const res = outcome.response;
-  const status = res.status;
-
-  // Hard-dead statuses.
-  if (status === 404 || status === 410 || status === 451) {
-    return { alive: false, reason: `http_${status}`, rootStatus: status };
+  const status = response.status;
+  const finalHost = finalHostOf(response, rootUrl);
+  const found = { rootStatus: status, rootFinalHost: finalHost };
+  if (!sameRegistrableDomain(finalHost, new URL(rootUrl).hostname)) {
+    return { verdict: "blocked", reason: "redirected_offsite", ...found };
   }
+  if (DEAD_STATUSES.has(status)) return { verdict: "dead", reason: `http_${status}`, ...found };
+  if (!response.ok) return { verdict: "blocked", reason: `http_${status}`, ...found };
 
-  // Persistent server errors: treated as effectively dead for triage purposes.
-  if (status >= 500 && status < 600) {
-    return { alive: false, reason: `http_${status}`, rootStatus: status };
-  }
-
-  return classifyAfterRedirect(res, status, rootUrl, requestedHost);
+  const html = await response.text().catch(() => "");
+  return { verdict: "alive", reason: "ok", ...found, rootHtml: html };
 }
 
 /** Combine visible text, aria-label, and title into a single lowercase search blob. */
@@ -347,7 +344,7 @@ async function probeFeedCandidate(url: string): Promise<ProbeResult> {
   // whether content-type looks feed-ish. Fall back to GET on 405/501 or if
   // HEAD succeeds (we still need the body to validate).
   const head = await safeFetch(url, "HEAD");
-  if (!head.threw && head.response) {
+  if (head.response) {
     const status = head.response.status;
     if (status === 404 || status === 410) {
       return { ok: false, reason: `http_${status}`, status };
@@ -366,7 +363,7 @@ async function probeFeedCandidate(url: string): Promise<ProbeResult> {
   }
 
   const get = await safeFetch(url, "GET");
-  if (get.threw || !get.response) {
+  if (!get.response) {
     return { ok: false, reason: "fetch_failed" };
   }
   const res = get.response;
@@ -392,7 +389,7 @@ async function probeFeedCandidate(url: string): Promise<ProbeResult> {
 }
 
 function buildAliveDiagnostics(
-  alive: SiteAliveResult,
+  alive: SiteCheckResult,
   productPages: string[],
   feedUrlsProbed: string[],
 ): TriageDiagnostics {
@@ -419,7 +416,7 @@ const RECOMMENDATIONS: Record<"recommend_add" | "manual_review" | "incomplete", 
 async function probeForWorkingFeed(
   source: FeedSource,
   root: string,
-  alive: SiteAliveResult,
+  alive: SiteCheckResult,
   shouldStop: () => boolean,
 ): Promise<TriageResult> {
   const productPages = alive.rootHtml
@@ -433,6 +430,7 @@ async function probeForWorkingFeed(
     sourceUrl: source.url,
     name: source.name,
     status,
+    siteCheck: alive.reason,
     recommendation: RECOMMENDATIONS[status],
     discoveredFeedUrl: feedUrl,
     discoveredWebsite: feedUrl ? root : undefined,
@@ -453,6 +451,28 @@ async function probeForWorkingFeed(
 
 const NEVER_STOP = (): boolean => false;
 
+// The site did not pass the home-page check: dead, or blocked from our check.
+function failedCheckResult(source: FeedSource, root: string, check: SiteCheckResult): TriageResult {
+  const dead = check.verdict === "dead";
+  return {
+    site: root,
+    sourceUrl: source.url,
+    name: source.name,
+    status: dead ? "recommend_deletion" : "manual_review",
+    siteCheck: check.reason,
+    recommendation: dead
+      ? `Site appears dead (${check.reason}). Recommend deletion.`
+      : `Site did not show its home page (${check.reason}). Manual review needed.`,
+    diagnostics: {
+      siteAlive: false,
+      rootStatus: check.rootStatus,
+      rootFinalHost: check.rootFinalHost,
+      productPagesProbed: [],
+      feedUrlsProbed: [],
+    },
+  };
+}
+
 export async function triageFailedFeed(
   source: FeedSource,
   shouldStop: () => boolean = NEVER_STOP,
@@ -464,29 +484,13 @@ export async function triageFailedFeed(
       sourceUrl: source.url,
       name: source.name,
       status: "recommend_deletion",
+      siteCheck: "bad_url",
       recommendation: "Source has no parseable root URL.",
       diagnostics: { siteAlive: false, productPagesProbed: [], feedUrlsProbed: [] },
     };
   }
 
-  const alive = await checkSiteAlive(root);
-
-  if (!alive.alive) {
-    return {
-      site: root,
-      sourceUrl: source.url,
-      name: source.name,
-      status: "recommend_deletion",
-      recommendation: `Site appears dead (${alive.reason}). Recommend deletion.`,
-      diagnostics: {
-        siteAlive: false,
-        rootStatus: alive.rootStatus,
-        rootFinalHost: alive.rootFinalHost,
-        productPagesProbed: [],
-        feedUrlsProbed: [],
-      },
-    };
-  }
-
-  return probeForWorkingFeed(source, root, alive, shouldStop);
+  const check = await checkSite(root);
+  if (check.verdict !== "alive") return failedCheckResult(source, root, check);
+  return probeForWorkingFeed(source, root, check, shouldStop);
 }

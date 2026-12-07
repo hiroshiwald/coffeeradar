@@ -65,7 +65,8 @@ const SCHEMA_DDL: string[] = [
     suggested_website TEXT,
     preflight_ok INTEGER NOT NULL DEFAULT 0,
     reason TEXT,
-    checked_at TEXT DEFAULT (datetime('now'))
+    checked_at TEXT DEFAULT (datetime('now')),
+    site_check TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS site_users (
     username TEXT PRIMARY KEY,
@@ -83,25 +84,35 @@ async function createSchema(db: Client): Promise<void> {
   await db.batch(SCHEMA_DDL);
 }
 
-// Columns added to feed_results after the table first shipped: conditional-
-// fetch metadata, then why the last fetch failed and how many runs in a row.
-const FEED_RESULTS_COLUMNS: string[] = [
-  "last_modified TEXT",
-  "etag TEXT",
-  "fail_reason TEXT",
-  "fail_count INTEGER NOT NULL DEFAULT 0",
+// Columns added after their table first shipped: feed_results got conditional-
+// fetch metadata, then why the last fetch failed and how many runs in a row;
+// feed_suggestions got what the home-page check found.
+const ADDED_COLUMNS: Array<[table: string, column: string]> = [
+  ["feed_results", "last_modified TEXT"],
+  ["feed_results", "etag TEXT"],
+  ["feed_results", "fail_reason TEXT"],
+  ["feed_results", "fail_count INTEGER NOT NULL DEFAULT 0"],
+  ["feed_suggestions", "site_check TEXT"],
 ];
+
+// "Site appears dead" cards from before site_check was stored counted any 5xx,
+// timeout or offsite redirect as dead, so they are wrong for many live sites,
+// and the next dead check would count them for the automatic turn-off. Removing
+// them puts those feeds first in the repair queue to be checked again.
+export const DELETE_UNPROVEN_DEAD_CARDS_SQL =
+  "DELETE FROM feed_suggestions WHERE reason = 'site_dead' AND site_check IS NULL";
 
 async function migrateSchema(db: Client): Promise<void> {
   // SQLite has no ADD COLUMN IF NOT EXISTS, so ignore only the error that says
   // the column is already there. Anything else is a real failure.
-  for (const column of FEED_RESULTS_COLUMNS) {
+  for (const [table, column] of ADDED_COLUMNS) {
     try {
-      await db.execute(`ALTER TABLE feed_results ADD COLUMN ${column}`);
+      await db.execute(`ALTER TABLE ${table} ADD COLUMN ${column}`);
     } catch (err) {
       if (!/duplicate column/i.test(String(err))) throw err;
     }
   }
+  await db.execute(DELETE_UNPROVEN_DEAD_CARDS_SQL);
 }
 
 async function seedFeedSources(db: Client): Promise<void> {
@@ -432,6 +443,7 @@ export interface FeedSuggestionRow {
   suggestedWebsite: string | null;
   preflightOk: boolean;
   reason: string | null;
+  siteCheck: string | null;
   checkedAt: string;
 }
 
@@ -441,27 +453,34 @@ export async function upsertFeedSuggestion(s: {
   suggestedWebsite?: string | null;
   preflightOk: boolean;
   reason?: string | null;
+  siteCheck?: string | null;
 }): Promise<void> {
   const db = getClient();
   if (!db) return;
   await db.execute({
     sql: `INSERT OR REPLACE INTO feed_suggestions
-          (source_url, suggested_feed_url, suggested_website, preflight_ok, reason, checked_at)
-          VALUES (?, ?, ?, ?, ?, datetime('now'))`,
-    args: [s.sourceUrl, s.suggestedFeedUrl ?? null, s.suggestedWebsite ?? null, s.preflightOk ? 1 : 0, s.reason ?? null],
+          (source_url, suggested_feed_url, suggested_website, preflight_ok, reason, site_check, checked_at)
+          VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`,
+    args: [
+      s.sourceUrl, s.suggestedFeedUrl ?? null, s.suggestedWebsite ?? null, s.preflightOk ? 1 : 0,
+      s.reason ?? null, s.siteCheck ?? null,
+    ],
   });
 }
 
 export async function listFeedSuggestions(): Promise<FeedSuggestionRow[]> {
   const db = getClient();
   if (!db) return [];
-  const result = await db.execute(`SELECT source_url, suggested_feed_url, suggested_website, preflight_ok, reason, checked_at FROM feed_suggestions`);
+  const result = await db.execute(
+    `SELECT source_url, suggested_feed_url, suggested_website, preflight_ok, reason, site_check, checked_at FROM feed_suggestions`,
+  );
   return result.rows.map((row) => ({
     sourceUrl: String(row.source_url),
     suggestedFeedUrl: row.suggested_feed_url ? String(row.suggested_feed_url) : null,
     suggestedWebsite: row.suggested_website ? String(row.suggested_website) : null,
     preflightOk: Number(row.preflight_ok) === 1,
     reason: row.reason ? String(row.reason) : null,
+    siteCheck: row.site_check ? String(row.site_check) : null,
     checkedAt: String(row.checked_at),
   }));
 }

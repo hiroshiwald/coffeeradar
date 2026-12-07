@@ -150,7 +150,7 @@ async function repairOne(candidate: RepairCandidate, opts: RepairOptions): Promi
   // Triage accepts any feed with one entry; require what the site shows.
   const candidateValid = newUrl ? (await validateFeedUrl(newUrl)).ok : false;
   const action = decideRepair({ triage: status, candidateValid, failures, autoApply: opts.autoApply, prevReason });
-  return { ...base, action, newUrl };
+  return { ...base, action, newUrl, siteCheck: triage.siteCheck };
 }
 
 // A replacement must not land on a URL that is already a source, or that
@@ -189,7 +189,7 @@ async function markRecovered(source: FeedSource): Promise<void> {
 }
 
 async function applyOutcome(source: FeedSource, outcome: RepairOutcome): Promise<void> {
-  const { action, newUrl } = outcome;
+  const { action, newUrl, siteCheck } = outcome;
   if (action === "incomplete") return;
   if (action === "recovered") return markRecovered(source);
   if (action === "auto_replaced" && newUrl) return replaceSource(source, newUrl);
@@ -199,6 +199,7 @@ async function applyOutcome(source: FeedSource, outcome: RepairOutcome): Promise
     suggestedFeedUrl: offersFeed ? newUrl : null,
     preflightOk: offersFeed,
     reason: action,
+    siteCheck: siteCheck ?? null,
   });
   // The hands-off card goes first, so a failed disable leaves the feed on and alone.
   if (action === "auto_disabled") await addOrUpdateMasterSource({ ...source, enabled: false });

@@ -42,6 +42,8 @@ export interface RepairOutcome {
   name: string;
   action: RepairAction;
   newUrl?: string;
+  // What the home-page check found; see describeSiteCheck.
+  siteCheck?: string;
 }
 
 export interface SiteUser {
@@ -76,5 +78,7 @@ export interface FeedSuggestion {
   suggestedWebsite: string | null;
   preflightOk: boolean;
   reason: string | null;
+  // What the home-page check found; null on cards that store none.
+  siteCheck: string | null;
   checkedAt: string;
 }
