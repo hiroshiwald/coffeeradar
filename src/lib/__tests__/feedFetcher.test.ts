@@ -265,3 +265,46 @@ describe("fetchAllFeeds", () => {
     expect(feedResult.notModified).toBeUndefined();
   });
 });
+
+describe("fetchAllFeeds failure reasons", () => {
+  const source = { name: "R", url: "https://r.com/feed", website: "https://r.com" };
+
+  beforeEach(() => {
+    vi.mocked(listEnabledMasterSources).mockResolvedValue([source]);
+  });
+
+  it("records the HTTP status", async () => {
+    globalThis.fetch = mockFetch({ "https://r.com/feed": { body: null, status: 404 } });
+    const result = await fetchAllFeeds();
+    expect(result.feedResults[0]).toMatchObject({ status: "error", failReason: "http_404" });
+  });
+
+  it("records zero_entries for a 200 feed with no entries", async () => {
+    globalThis.fetch = mockFetch({ "https://r.com/feed": `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"></feed>` });
+    const result = await fetchAllFeeds();
+    expect(result.feedResults[0]).toMatchObject({ status: "error", failReason: "zero_entries" });
+  });
+
+  it("records network when fetch throws", async () => {
+    globalThis.fetch = vi.fn(async () => { throw new TypeError("fetch failed"); }) as unknown as typeof fetch;
+    const result = await fetchAllFeeds();
+    expect(result.feedResults[0]).toMatchObject({ status: "error", failReason: "network" });
+  });
+
+  it("records timeout when the request is aborted after FEED_TIMEOUT_MS", async () => {
+    vi.useFakeTimers();
+    try {
+      globalThis.fetch = vi.fn((_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        }),
+      ) as unknown as typeof fetch;
+      const pending = fetchAllFeeds();
+      await vi.advanceTimersByTimeAsync(5000);
+      const result = await pending;
+      expect(result.feedResults[0]).toMatchObject({ status: "error", failReason: "timeout" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -1,4 +1,4 @@
-import { FeedSource, FeedSuggestion } from "@/lib/types";
+import { FeedFailure, FeedSource, FeedSuggestion } from "@/lib/types";
 import { getHealthStatus } from "@/lib/feedFilters";
 import { FeedSourceItem } from "./FeedSourceItem";
 import { FeedSuggestionCard } from "./FeedSuggestionCard";
@@ -7,6 +7,7 @@ interface SourceListProps {
   loading: boolean;
   sources: FeedSource[];
   health: Record<string, string>;
+  failures: Record<string, FeedFailure>;
   suggestionsByUrl: Record<string, FeedSuggestion>;
   busy: boolean;
   doAction: (action: string, payload: Record<string, string>) => Promise<void>;
@@ -15,7 +16,7 @@ interface SourceListProps {
 }
 
 export function SourceList({
-  loading, sources, health, suggestionsByUrl, busy, doAction, dismissSuggestion, fetchSources,
+  loading, sources, health, failures, suggestionsByUrl, busy, doAction, dismissSuggestion, fetchSources,
 }: SourceListProps) {
   if (loading) {
     return (
@@ -36,6 +37,7 @@ export function SourceList({
             key={source.url}
             source={source}
             status={getHealthStatus(health, source.url)}
+            failure={failures[source.url]}
             busy={busy}
             onToggle={() => doAction("toggle", { url: source.url })}
             onRemove={() => doAction("remove", { url: source.url })}

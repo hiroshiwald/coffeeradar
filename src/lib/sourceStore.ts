@@ -1,5 +1,6 @@
-import { FeedSource } from "./types";
+import { FeedFailure, FeedSource } from "./types";
 import {
+  getFeedFailures,
   getFeedResults,
   getFeedSources,
   hasTurso,
@@ -90,6 +91,14 @@ export async function getSourceHealth(): Promise<Record<string, string>> {
     return getFeedResults();
   }
   return getMemStore().getHealth();
+}
+
+// Failure reasons and streaks are stored only in the database. The in-memory
+// store used without Turso keeps the last status and nothing else.
+export async function getSourceFailures(): Promise<Record<string, FeedFailure>> {
+  if (!hasTurso()) return {};
+  await ensureInit();
+  return getFeedFailures();
 }
 
 export async function setSourceHealth(h: Record<string, string>): Promise<void> {

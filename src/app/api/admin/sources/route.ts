@@ -7,6 +7,7 @@ import {
 } from "@/lib/db";
 import {
   addOrUpdateMasterSource,
+  getSourceFailures,
   getSourceHealth,
   listMasterSources,
   removeMasterSource,
@@ -28,9 +29,10 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const health = await getSourceHealth();
+  const failures = await getSourceFailures();
   const sources = await listMasterSources();
   const suggestions = hasTurso() ? await listFeedSuggestions() : [];
-  return NextResponse.json({ sources, health, suggestions });
+  return NextResponse.json({ sources, health, failures, suggestions });
 }
 
 async function handleAddFromStore(body: Record<string, unknown>) {

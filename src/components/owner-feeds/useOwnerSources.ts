@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FeedSource, FeedSuggestion } from "@/lib/types";
+import { FeedFailure, FeedSource, FeedSuggestion } from "@/lib/types";
 
 export function useOwnerSources() {
   const [sources, setSources] = useState<FeedSource[]>([]);
   const [health, setHealth] = useState<Record<string, string>>({});
+  const [failures, setFailures] = useState<Record<string, FeedFailure>>({});
   const [suggestions, setSuggestions] = useState<FeedSuggestion[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -14,6 +15,7 @@ export function useOwnerSources() {
       const data = await res.json();
       setSources(data.sources ?? []);
       if (data.health) setHealth(data.health);
+      if (data.failures) setFailures(data.failures);
       if (data.suggestions) setSuggestions(data.suggestions);
     } catch (err) {
       console.error("Failed to fetch sources:", err);
@@ -33,7 +35,7 @@ export function useOwnerSources() {
   }, [suggestions]);
 
   return {
-    sources, health, suggestions, loading, suggestionsByUrl,
+    sources, health, failures, suggestions, loading, suggestionsByUrl,
     setSources, setSuggestions, fetchSources,
   };
 }

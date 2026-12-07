@@ -15,7 +15,7 @@ import { AddFeedForm } from "@/components/owner-feeds/AddFeedForm";
 import { SourceList } from "@/components/owner-feeds/SourceList";
 
 export default function OwnerFeedsPage() {
-  const { sources, health, loading, suggestionsByUrl, setSources, setSuggestions, fetchSources } = useOwnerSources();
+  const { sources, health, failures, loading, suggestionsByUrl, setSources, setSuggestions, fetchSources } = useOwnerSources();
   const filters = useOwnerFilters(sources, health);
   const actions = useOwnerActions({ setSources, setSuggestions });
   const cron = useOwnerCron({ setSuggestions, fetchSources, setStatusMessage: actions.setStatusMessage });
@@ -59,7 +59,7 @@ export default function OwnerFeedsPage() {
         />
       </div>
       <SourceList
-        loading={loading} sources={filters.filtered} health={health}
+        loading={loading} sources={filters.filtered} health={health} failures={failures}
         suggestionsByUrl={suggestionsByUrl} busy={actions.busy}
         doAction={actions.doAction} dismissSuggestion={actions.dismissSuggestion}
         fetchSources={fetchSources}

@@ -5,9 +5,14 @@ import { FEED_CONCURRENCY, FEED_TIMEOUT_MS, RELEASE_WINDOW_DAYS } from "./consta
 import { logger } from "./logger";
 import { hasTurso, getFeedHttpMeta, type FeedHttpMeta } from "./db";
 
+// Why a feed fetch failed: the HTTP status, a timeout (FEED_TIMEOUT_MS), any
+// other thrown error, or a 2xx body that parsed to no entries.
+export type FailReason = `http_${number}` | "timeout" | "network" | "zero_entries";
+
 export interface FeedResult {
   url: string;
   status: "ok" | "error";
+  failReason?: FailReason;
   notModified?: boolean;
   lastModified?: string;
   etag?: string;
@@ -30,40 +35,47 @@ interface FetchTarget {
 interface FetchOneResult {
   entries: CoffeeEntry[];
   ok: boolean;
+  failReason?: FailReason;
   notModified?: boolean;
   lastModified?: string;
   etag?: string;
 }
 
-async function fetchOne(source: FetchTarget, meta?: FeedHttpMeta): Promise<FetchOneResult> {
-  try {
-    const headers: Record<string, string> = {
-      "User-Agent": "CoffeeRadar/1.0",
-      Accept: "application/atom+xml, application/rss+xml, application/xml, text/xml",
-    };
-    if (meta?.lastModified) headers["If-Modified-Since"] = meta.lastModified;
-    if (meta?.etag) headers["If-None-Match"] = meta.etag;
+function requestHeaders(meta?: FeedHttpMeta): Record<string, string> {
+  const headers: Record<string, string> = {
+    "User-Agent": "CoffeeRadar/1.0",
+    Accept: "application/atom+xml, application/rss+xml, application/xml, text/xml",
+  };
+  if (meta?.lastModified) headers["If-Modified-Since"] = meta.lastModified;
+  if (meta?.etag) headers["If-None-Match"] = meta.etag;
+  return headers;
+}
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), FEED_TIMEOUT_MS);
+async function fetchOne(source: FetchTarget, meta?: FeedHttpMeta): Promise<FetchOneResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FEED_TIMEOUT_MS);
+  try {
     const res = await fetch(source.url, {
       signal: controller.signal,
       cache: "no-store",
-      headers,
+      headers: requestHeaders(meta),
     });
-    clearTimeout(timer);
 
     if (res.status === 304) return { entries: [], ok: true, notModified: true };
-    if (!res.ok) return { entries: [], ok: false };
+    if (!res.ok) return { entries: [], ok: false, failReason: `http_${res.status}` };
 
     const resLastModified = res.headers.get("Last-Modified") ?? undefined;
     const resEtag = res.headers.get("ETag") ?? undefined;
     const xml = await res.text();
     const entries = parseFeed(xml, source.name, source.website);
-    return { entries, ok: entries.length > 0, lastModified: resLastModified, etag: resEtag };
+    if (entries.length === 0) return { entries, ok: false, failReason: "zero_entries" };
+    return { entries, ok: true, lastModified: resLastModified, etag: resEtag };
   } catch (err) {
     logger.warn(`[fetchOne] ${source.name} (${source.url}) failed`, err);
-    return { entries: [], ok: false };
+    const timedOut = controller.signal.aborted;
+    return { entries: [], ok: false, failReason: timedOut ? "timeout" : "network" };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -156,7 +168,7 @@ export async function fetchAllFeeds(): Promise<{
       feedResults.push({ url: source.url, status: "ok", lastModified: r.lastModified, etag: r.etag });
     } else {
       failed++;
-      feedResults.push({ url: source.url, status: "error" });
+      feedResults.push({ url: source.url, status: "error", failReason: r.failReason });
     }
   });
 

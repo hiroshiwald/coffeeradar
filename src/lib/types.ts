@@ -19,6 +19,12 @@ export interface CoffeeEntry {
   isMerch: boolean;
 }
 
+// Why a feed's last run failed and how many runs in a row it has failed.
+export interface FeedFailure {
+  reason: string;
+  count: number;
+}
+
 export interface SiteUser {
   username: string;
   passwordHash: string;
