@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   undoAutoReplace: vi.fn(),
   hasTurso: vi.fn(),
   listFeedSuggestions: vi.fn(),
+  previewFeed: vi.fn(),
 }));
 vi.mock("@/lib/feedRepair", () => ({
   runRepair: mocks.runRepair,
@@ -26,6 +27,7 @@ vi.mock("@/lib/sourceStore", () => ({
   toggleMasterSource: vi.fn(),
 }));
 vi.mock("@/lib/feedDiscovery", () => ({ discoverFeedFromStoreUrl: vi.fn() }));
+vi.mock("@/lib/feedPreview", () => ({ previewFeed: mocks.previewFeed }));
 
 import { POST } from "@/app/api/admin/sources/route";
 
@@ -91,5 +93,47 @@ describe("POST /api/admin/sources undo_auto_replace", () => {
     const res = await POST(post({ ...valid, ...override }));
     expect(res.status).toBe(400);
     expect(mocks.undoAutoReplace).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/admin/sources preview_feed", () => {
+  const FEED = "https://a.example/collections/all.atom";
+  const card = (reason: string) => ({
+    sourceUrl: "https://a.example/old.atom", suggestedFeedUrl: FEED, suggestedWebsite: null,
+    preflightOk: true, reason, siteCheck: "ok", checkedAt: "2026-12-07 00:00:00",
+  });
+
+  it("returns the newest coffees of a feed that a recommend_add card offers", async () => {
+    mocks.listFeedSuggestions.mockResolvedValue([card("recommend_add")]);
+    const preview = { total: 1, items: [{ coffee: "Kenya", date: "2026-12-06T00:00:00.000Z", price: "$22.00" }] };
+    mocks.previewFeed.mockResolvedValue({ ok: true, preview });
+    const res = await POST(post({ action: "preview_feed", url: FEED }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ preview });
+    expect(mocks.previewFeed).toHaveBeenCalledWith(FEED);
+  });
+
+  it.each([
+    ["no card offers it", []],
+    ["the card is not a recommend_add card", [card("manual_review")]],
+  ])("refuses a feed when %s, without fetching it", async (_name, cards) => {
+    mocks.listFeedSuggestions.mockResolvedValue(cards);
+    const res = await POST(post({ action: "preview_feed", url: FEED }));
+    expect(res.status).toBe(404);
+    expect(mocks.previewFeed).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invalid URL with 400", async () => {
+    const res = await POST(post({ action: "preview_feed", url: "not a url" }));
+    expect(res.status).toBe(400);
+    expect(mocks.previewFeed).not.toHaveBeenCalled();
+  });
+
+  it("answers a feed that cannot be read with 502 and the reason", async () => {
+    mocks.listFeedSuggestions.mockResolvedValue([card("recommend_add")]);
+    mocks.previewFeed.mockResolvedValue({ ok: false, error: "The feed answered with an error (HTTP 404)." });
+    const res = await POST(post({ action: "preview_feed", url: FEED }));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "The feed answered with an error (HTTP 404)." });
   });
 });

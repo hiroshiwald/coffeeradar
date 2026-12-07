@@ -225,6 +225,13 @@ describe("owner page: failure reasons, Run Cron and Rescan", () => {
     expect(await feedLink.getAttribute("rel")).toBe("noopener noreferrer");
     const siteLink = cardFor(page, "Recommend deletion: site appears dead").getByRole("link", { name: sites.dead.website });
     expect(await siteLink.getAttribute("href")).toBe(sites.dead.website);
+    // Preview lists the newest coffees in the suggested feed, then hides them again.
+    const addCard = cardFor(page, "Recommend add: discovered working feed");
+    await addCard.getByRole("button", { name: "Preview" }).click();
+    await addCard.getByText("Newest coffees in this feed (1 of 1):").waitFor();
+    await addCard.getByText(new RegExp(`^${MOVED_COFFEE} · .+ · \\$22\\.00$`)).waitFor();
+    await addCard.getByRole("button", { name: "Hide preview" }).click();
+    expect(await addCard.getByText("Newest coffees in this feed (1 of 1):").count()).toBe(0);
     expect((await sourceByName(sites.moved.name))?.url).toBe(sites.moved.feed);
   });
 

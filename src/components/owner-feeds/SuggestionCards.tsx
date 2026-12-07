@@ -1,6 +1,8 @@
 import { FeedSuggestion } from "@/lib/types";
 import { describeSiteCheck } from "@/lib/feedFilters";
+import { formatDate } from "@/lib/formatters";
 import { toHttpUrl } from "@/lib/httpUrl";
+import { PreviewState, useFeedPreview } from "./useFeedPreview";
 
 interface SuggestionCardProps {
   suggestion: FeedSuggestion;
@@ -79,15 +81,47 @@ export function OwnerKeptCard({ busy, onDismiss }: SuggestionCardProps) {
   );
 }
 
+const PREVIEW_BUTTON_LABELS: Record<PreviewState["status"], string> = {
+  hidden: "Preview",
+  loading: "Loading preview...",
+  shown: "Hide preview",
+  failed: "Hide preview",
+};
+
+// For example "Ethiopia Guji Natural · Dec 6, 2026 · $22.00"; a missing date or price is left out.
+function previewLine(item: { coffee: string; date: string; price: string }): string {
+  const date = item.date ? formatDate(item.date) : "";
+  return [item.coffee, date, item.price].filter((part) => part !== "").join(" · ");
+}
+
+function FeedPreviewBox({ state }: { state: PreviewState }) {
+  if (state.status === "hidden" || state.status === "loading") return null;
+  const box = "mt-2 p-2 rounded-md bg-white dark:bg-gray-900 border border-emerald-200 dark:border-emerald-800";
+  if (state.status === "failed") return <p className={`${box} text-xs text-red-700 dark:text-red-400`}>{state.message}</p>;
+  const { total, items } = state.preview;
+  if (total === 0) return <p className={`${box} text-xs text-gray-700 dark:text-gray-200`}>This feed has no coffees right now.</p>;
+  return (
+    <div className={box}>
+      <p className="text-xs font-medium text-gray-700 dark:text-gray-200 mb-1">Newest coffees in this feed ({items.length} of {total}):</p>
+      <ul className="text-xs text-gray-700 dark:text-gray-200">
+        {items.map((item, i) => <li key={i}>{previewLine(item)}</li>)}
+      </ul>
+    </div>
+  );
+}
+
 export function RecommendAddCard({ suggestion, website, busy, onApprove, onDismiss }: SuggestionCardProps) {
+  const { state, toggle } = useFeedPreview(suggestion.suggestedFeedUrl);
   return (
     <div className="mx-4 mb-3 p-3 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-900/10">
       <p className="text-xs font-medium text-emerald-800 dark:text-emerald-300 mb-1">Recommend add: discovered working feed</p>
       <UrlLink label="New feed:" url={suggestion.suggestedFeedUrl} />
       <UrlLink label="Site:" url={suggestion.suggestedWebsite ?? website} />
+      <FeedPreviewBox state={state} />
       <div className="flex gap-2 mt-2">
         <button onClick={onApprove} disabled={busy} className="px-3 py-1 rounded-md bg-emerald-600 text-white text-xs disabled:opacity-50">Approve &amp; replace</button>
         <button onClick={onDismiss} disabled={busy} className="px-3 py-1 rounded-md bg-gray-200 dark:bg-gray-700 text-xs">Dismiss</button>
+        <button onClick={toggle} disabled={state.status === "loading"} className={NEUTRAL_BUTTON}>{PREVIEW_BUTTON_LABELS[state.status]}</button>
       </div>
     </div>
   );

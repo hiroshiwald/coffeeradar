@@ -132,6 +132,7 @@ The owner credentials always work as a fallback login, even when the database is
   - `rescan_failed` (writes suggestion cards for failed feeds; it never changes the feed list. It starts no new feed after 35 seconds, and a feed starts no new probe after 20 seconds, so one request can take about 50 seconds. The message says how many feeds were not checked yet. Click again to continue. Without Turso, one request checks every failed feed and saves no cards.)
   - `approve_suggestion`, `dismiss_suggestion`, `delete_dead_source`
   - `undo_auto_replace` (restores a feed the daily repair replaced and turns automatic repair off for it)
+  - `preview_feed` (the newest 5 coffees in a feed and the feed's coffee count; only a feed that a Recommend add card offers, else 404; 502 with the reason when the feed cannot be read)
 - `GET /api/admin/sources/csv` — Export source list CSV.
 - `GET/POST /api/admin/site-auth` — List/add/remove site users.
 - `POST /api/admin/refresh` — Runs the same refresh as `/api/cron`. The owner page's Run cron button calls it, because the browser cannot send `CRON_SECRET`.
@@ -233,10 +234,11 @@ Current suites in `src/lib/__tests__/`:
 - `feedRepair.test.ts` — Repair decisions, candidate selection, bounded runs, Undo
 - `tipUrl.test.ts` — Tip URL validation
 - `httpUrl.test.ts` — Only http and https addresses become links on repair cards
+- `feedPreview.test.ts` — Preview order, merchandise filter, coffee count, and the reasons for a feed that cannot be read
 - `tipLink.test.ts` — Tip link gating and admin input validation
 - `tipLinkStore.test.ts` — Tip link settings fallback without Turso
 - `cronTriageRoute.test.ts` — `/api/cron/triage` auth and run
-- `adminSourcesRoute.test.ts` — Rescan options and errors, Undo input checks
+- `adminSourcesRoute.test.ts` — Rescan options and errors, Undo input checks, Preview only for a suggested feed
 - `feedDiscovery.test.ts` — Quick Add feed discovery and its time limit
 - `loginRoute.test.ts` — Sign-in with the database down
 

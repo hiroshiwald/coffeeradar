@@ -14,6 +14,7 @@ import {
 } from "@/lib/sourceStore";
 import { discoverFeedFromStoreUrl } from "@/lib/feedDiscovery";
 import { REPAIR_BUDGET_MS, runRepair, undoAutoReplace } from "@/lib/feedRepair";
+import { previewFeed } from "@/lib/feedPreview";
 import { logger } from "@/lib/logger";
 
 function isNonEmptyString(v: unknown): v is string {
@@ -133,6 +134,19 @@ async function handleDismissSuggestion(body: Record<string, unknown>) {
   return NextResponse.json({ suggestions });
 }
 
+// Only a feed that a recommend_add card offers can be previewed, so this
+// endpoint never fetches an address it was simply given.
+async function handlePreviewFeed(body: Record<string, unknown>) {
+  const { url } = body;
+  if (!isValidUrl(url)) return NextResponse.json({ error: "url must be a valid URL" }, { status: 400 });
+  const cards = hasTurso() ? await listFeedSuggestions() : [];
+  const offered = cards.some((c) => c.reason === "recommend_add" && c.suggestedFeedUrl === url);
+  if (!offered) return NextResponse.json({ error: "This feed is not a current suggestion. Reload the page." }, { status: 404 });
+  const result = await previewFeed(url);
+  if (!result.ok) return NextResponse.json({ error: result.error }, { status: 502 });
+  return NextResponse.json({ preview: result.preview });
+}
+
 async function handleAdd(body: Record<string, unknown>) {
   const { name, url, website } = body;
   if (!isNonEmptyString(name) || !isValidUrl(url)) {
@@ -181,6 +195,7 @@ export async function POST(request: NextRequest) {
     case "approve_suggestion": return handleApproveSuggestion(body);
     case "dismiss_suggestion": return handleDismissSuggestion(body);
     case "undo_auto_replace":  return handleUndoAutoReplace(body);
+    case "preview_feed":       return handlePreviewFeed(body);
     case "add":                return handleAdd(body);
     case "remove":             return handleRemove(body);
     case "toggle":             return handleToggle(body);

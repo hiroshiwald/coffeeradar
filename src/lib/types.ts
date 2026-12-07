@@ -72,6 +72,20 @@ export interface SiteUserInfo {
   createdAt: string;
 }
 
+// The newest coffees in a suggested feed, for the owner to judge it before approving.
+export interface FeedPreviewItem {
+  coffee: string;
+  // ISO date, or "" when the feed gives none.
+  date: string;
+  price: string;
+}
+
+export interface FeedPreview {
+  // Coffees in the whole feed; items holds the newest few.
+  total: number;
+  items: FeedPreviewItem[];
+}
+
 export interface FeedSuggestion {
   sourceUrl: string;
   suggestedFeedUrl: string | null;
