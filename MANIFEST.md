@@ -7,7 +7,7 @@
 | `src/lib/db.ts` | Turso (libSQL) persistence layer — schema, queries, migrations | `DEDUPE_COFFEES_SQL`, `RECENT_COFFEES_SQL`, `hasTurso()`, `initDb()`, `getCoffees()`, `getFeedHealth()`, `getFeedSources()`, `upsertCoffees()`, `saveFeedHealth()`, `saveFeedResults()`, `SAVE_FEED_RESULT_SQL`, `getFeedFailures()`, `cleanOldData()`, `upsertFeedSource()`, `removeFeedSource()`, `toggleFeedSource()`, `upsertFeedSuggestion()`, `listFeedSuggestions()`, `deleteFeedSuggestion()`, `dbGetSiteUsers()`, `dbGetSiteUserByUsername()`, `dbAddSiteUser()`, `dbRemoveSiteUser()`, `dbGetSettings()`, `dbSetSetting()`, `ensureDbInit()`, `chunkedBatchInsert()` |
 | `src/lib/sources.ts` | In-memory store factory for dev without Turso — closure-based, no module-level mutable state | `createInMemoryStore()`, `InMemoryStore` |
 | `src/lib/sourceStore.ts` | Storage abstraction — delegates to DB or in-memory; owns private singleton store | `listMasterSources()`, `listEnabledMasterSources()`, `addOrUpdateMasterSource()`, `removeMasterSource()`, `toggleMasterSource()`, `getSourceHealth()`, `getSourceFailures()`, `setSourceHealth()` |
-| `src/lib/feedFilters.ts` | Pure helpers for feed health classification and source filtering | `getHealthStatus()`, `computeHealthCounts()`, `filterSources()`, `describeFailure()` |
+| `src/lib/feedFilters.ts` | Pure helpers for feed health classification and source filtering | `getHealthStatus()`, `computeHealthCounts()`, `filterSources()`, `describeFailure()`, `describeRepairRun()` |
 | `src/lib/siteAuth.ts` | File-based user store fallback (reads/writes `data/local-auth.json`) | `memGetSiteUsers()`, `memGetSiteUserByUsername()`, `memAddSiteUser()`, `memRemoveSiteUser()` |
 | `src/lib/siteAuthStore.ts` | Auth storage abstraction — delegates to DB or file-based store | `hasPersistentSiteAuthStore()`, `listSiteUsers()`, `addSiteUser()`, `removeSiteUser()`, `validateSiteUser()` |
 | `src/lib/authGuard.ts` | Auth validation for server components and API routes | `checkSiteAuth()`, `checkSiteAuthFromRequest()` |
@@ -19,7 +19,8 @@
 | `src/lib/heuristics.ts` | Coffee metadata detection — type, process, tasting notes, price, merch | `detectType()`, `detectProcess()`, `extractNotes()`, `extractPrice()`, `isMerchandise()` |
 | `src/lib/heuristicsData.ts` | Static vocabularies — origins, processes, note words, merch keywords | `ORIGINS`, `PROCESS_MAP`, `NOTE_PATTERNS`, `NOTE_WORDS`, `TEXTURE_NOTE_WORDS`, `MERCH_KEYWORDS`, `MERCH_PRODUCT_TYPES` |
 | `src/lib/feedDiscovery.ts` | Discovers feed URLs from store URLs via autodiscovery and common paths | `discoverFeedFromStoreUrl()` |
-| `src/lib/feedTriage.ts` | Two-step triage for failed feeds — reachability check then feed probing | `triageFailedFeed()`, `triageFailedFeeds()` |
+| `src/lib/feedTriage.ts` | Two-step triage for one failed feed — reachability check then feed probing | `triageFailedFeed()`, `buildFeedUrls()` |
+| `src/lib/feedRepair.ts` | Bounded repair runner for failed feeds — picks candidates, triages, validates, saves cards or applies changes | `runRepair()`, `decideRepair()`, `selectCandidates()`, `undoAutoReplace()` |
 | `src/lib/feedValidator.ts` | Validates feed URL returns parseable XML with entries | `isValidFeedUrl()` |
 | `src/lib/coffeeFilters.ts` | Client-side filtering and sorting logic | `filterCoffees()`, `sortCoffees()`, `countNotes()` |
 | `src/lib/roasterSummary.ts` | Joins feed sources to coffees for the roasters index | `summarizeRoasters()`, `countActive()`, `groupLetter()`, `groupByLetter()` |
@@ -40,9 +41,10 @@
 | `src/app/layout.tsx` | Root layout | Server component |
 | `src/app/api/coffees/route.ts` | Public API — serves cached coffees, optional manual refresh | `GET` handler |
 | `src/app/api/cron/route.ts` | Cron endpoint — fetches all feeds, persists, cleans old data | `GET` handler (bearer token auth) |
+| `src/app/api/cron/triage/route.ts` | Daily automatic feed repair — `runRepair()` with auto-apply | `GET` handler (requires `CRON_SECRET`) |
 | `src/app/api/auth/login/route.ts` | Login endpoint — validates credentials, sets session cookie | `POST` handler |
 | `src/app/api/auth/logout/route.ts` | Logout endpoint — clears session cookie | `POST` handler |
-| `src/app/api/admin/sources/route.ts` | Admin source management — CRUD, discovery, triage, suggestions; POST dispatches to 8 module-private action handlers | `GET`, `POST` handlers |
+| `src/app/api/admin/sources/route.ts` | Admin source management — CRUD, discovery, triage, suggestions; POST dispatches to 9 module-private action handlers | `GET`, `POST` handlers |
 | `src/app/api/admin/sources/csv/route.ts` | Exports source list as CSV | `GET` handler |
 | `src/app/api/admin/site-auth/route.ts` | Admin user management — list, add, remove site users | `GET`, `POST` handlers |
 | `src/app/api/admin/refresh/route.ts` | Owner Run cron button — runs `runRefresh()` behind the owner Basic Auth | `POST` handler |
@@ -114,7 +116,8 @@
 - `/api/cron`, `/api/admin/refresh` → `refresh` (runRefresh) → `db` (initDb, upsertCoffees, saveFeedHealth, saveFeedResults, cleanOldData), `feedFetcher`
 - `/api/auth/login` → `siteAuthStore` (validateSiteUser), `session` (createSessionCookie)
 - `/api/auth/logout` → `session` (clearSessionCookie)
-- `/api/admin/sources` → `sourceStore`, `db` (getFeedResults), `feedDiscovery`, `feedTriage`, `feedSuggestion`
+- `/api/admin/sources` → `sourceStore`, `db` (feed suggestions), `feedDiscovery`, `feedRepair`
+- `/api/cron/triage` → `feedRepair` → `feedTriage`, `feedValidator`, `sourceStore`, `db` (feed suggestions, saveFeedResults)
 - `/api/admin/site-auth` → `siteAuthStore`, `crypto`
 
 **Storage Abstraction**
@@ -131,7 +134,7 @@
 - `feedFetcher` / `feedParser` → external RSS/Atom feed URLs (outbound HTTP)
 - `feedDiscovery` / `feedTriage` → external store URLs (outbound HTTP)
 - `db` → Turso cloud database (libSQL over HTTP)
-- Vercel cron → `GET /api/cron` (scheduled daily at 06:00 UTC)
+- Vercel cron → `GET /api/cron` (daily at 06:00 UTC) and `GET /api/cron/triage` (daily at 08:00 UTC)
 
 **Middleware**
 - `src/middleware.ts` intercepts all routes except `/login`, `/api/auth/*`, `/api/cron*`, and static assets

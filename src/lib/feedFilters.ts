@@ -1,4 +1,4 @@
-import { FeedFailure, FeedSource, FilterMode } from "./types";
+import { FeedFailure, FeedSource, FilterMode, RepairOutcome } from "./types";
 
 const FAILURE_LABELS: Record<string, string> = {
   timeout: "Timed out",
@@ -12,6 +12,28 @@ export function describeFailure(failure: FeedFailure): string {
   const label = FAILURE_LABELS[failure.reason] ?? failure.reason.replace(/^http_/, "HTTP ");
   const runs = failure.count === 1 ? "1 run" : `${failure.count} runs in a row`;
   return `${label}, ${runs}`;
+}
+
+const REPAIR_LABELS: Array<[RepairOutcome["action"], string]> = [
+  ["recovered", "work again"],
+  ["auto_replaced", "replaced"],
+  ["auto_disabled", "turned off"],
+  ["recommend_add", "have a replacement to approve"],
+  ["site_dead", "look dead"],
+  ["manual_review", "need manual review"],
+];
+
+// Owner-facing summary of one bounded repair run.
+export function describeRepairRun(run: { total: number; outcomes: RepairOutcome[] }): string {
+  if (run.total === 0) return "No failed feeds to check.";
+  const done = run.outcomes.filter((o) => o.action !== "incomplete");
+  const parts = REPAIR_LABELS
+    .map(([action, label]) => [done.filter((o) => o.action === action).length, label] as const)
+    .filter(([count]) => count > 0)
+    .map(([count, label]) => `${count} ${label}`);
+  const detail = parts.length > 0 ? `: ${parts.join(", ")}` : "";
+  const more = done.length < run.total ? " Click again to check the rest." : "";
+  return `Checked ${done.length} of ${run.total} failed feeds${detail}.${more}`;
 }
 
 export function getHealthStatus(health: Record<string, string>, url: string): string {

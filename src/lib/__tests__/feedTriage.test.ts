@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { triageFailedFeed, triageFailedFeeds } from "../feedTriage";
+import { triageFailedFeed, buildFeedUrls } from "../feedTriage";
 
 /**
  * Build a fetch stub that looks up (url, method) in a route table.
@@ -286,33 +286,63 @@ describe("triageFailedFeed — step 2 (feed reconstruction)", () => {
   });
 });
 
-describe("triageFailedFeeds (batch)", () => {
-  it("returns one TriageResult per source in order", async () => {
-    const { fn } = makeFetch({
-      "https://a.com": { status: 404 },
-      "https://b.com": { status: 200, body: "<html></html>" },
-      "https://c.com": { status: 200, body: "<html></html>" },
-      "https://c.com/collections/all.atom": {
+describe("triageFailedFeed — repair-loop guards", () => {
+  it("finds a Squarespace feed via /shop?format=rss", async () => {
+    const routes: Record<string, RouteEntry> = {
+      "https://ex.com": { status: 200, body: "<html></html>" },
+      "https://ex.com/shop?format=rss": {
         status: 200,
-        body: COFFEE_ATOM,
-        headers: { "content-type": "application/atom+xml" },
+        body: COFFEE_RSS,
+        headers: { "content-type": "application/rss+xml; charset=UTF-8" },
       },
-    });
+    };
+    const { fn } = makeFetch(routes);
     globalThis.fetch = fn as unknown as typeof fetch;
 
-    const results = await triageFailedFeeds([
-      src({ name: "A", url: "https://a.com/f.xml", website: "https://a.com" }),
-      src({ name: "B", url: "https://b.com/f.xml", website: "https://b.com" }),
-      src({ name: "C", url: "https://c.com/f.xml", website: "https://c.com" }),
-    ]);
+    const r = await triageFailedFeed(src());
+    expect(r.status).toBe("recommend_add");
+    expect(r.discoveredFeedUrl).toBe("https://ex.com/shop?format=rss");
+  });
 
-    expect(results).toHaveLength(3);
-    expect(results[0].name).toBe("A");
-    expect(results[0].status).toBe("recommend_deletion");
-    expect(results[1].name).toBe("B");
-    expect(results[1].status).toBe("manual_review");
-    expect(results[2].name).toBe("C");
-    expect(results[2].status).toBe("recommend_add");
-    expect(results[2].discoveredFeedUrl).toBe("https://c.com/collections/all.atom");
+  it("never offers the source's own URL as its replacement", async () => {
+    const own = "https://ex.com/collections/all.atom";
+    const routes: Record<string, RouteEntry> = {
+      "https://ex.com": { status: 200, body: "<html></html>" },
+      [own]: { status: 200, body: COFFEE_ATOM, headers: { "content-type": "application/atom+xml" } },
+    };
+    const { fn, calls } = makeFetch(routes);
+    globalThis.fetch = fn as unknown as typeof fetch;
+
+    const r = await triageFailedFeed(src({ url: own }));
+    expect(r.status).toBe("manual_review");
+    expect(calls.some((c) => c.url === own)).toBe(false);
+  });
+
+  it("returns incomplete when shouldStop turns true between probes", async () => {
+    const { fn } = makeFetch({ "https://ex.com": { status: 200, body: "<html></html>" } });
+    globalThis.fetch = fn as unknown as typeof fetch;
+
+    let probes = 0;
+    const r = await triageFailedFeed(src(), () => probes++ >= 2);
+    expect(r.status).toBe("incomplete");
+    expect(r.diagnostics.feedUrlsProbed).toHaveLength(2);
+    expect(r.discoveredFeedUrl).toBeUndefined();
+  });
+});
+
+describe("buildFeedUrls", () => {
+  it("appends path suffixes and sets the Squarespace format parameter", () => {
+    expect(buildFeedUrls("https://ex.com/shop/")).toEqual([
+      "https://ex.com/shop.atom",
+      "https://ex.com/shop?format=rss",
+      "https://ex.com/shop.rss",
+      "https://ex.com/shop/feed",
+      "https://ex.com/shop/rss",
+      "https://ex.com/shop/atom",
+    ]);
+  });
+
+  it("adds format=rss to an existing query instead of a second '?'", () => {
+    expect(buildFeedUrls("https://ex.com/shop?page=2")).toContain("https://ex.com/shop?page=2&format=rss");
   });
 });

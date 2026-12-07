@@ -11,10 +11,11 @@ import { logger } from "./logger";
  *           product-listing paths (and anchors whose text matches a keyword
  *           whitelist) and probing feed extensions on each candidate page.
  *
- * Returns one of three statuses per source:
+ * Returns one of four statuses per source:
  *   - "recommend_deletion" → site is dead, admin should delete
  *   - "recommend_add"      → a working feed was found, admin should approve
  *   - "manual_review"      → site is alive but no feed could be reconstructed
+ *   - "incomplete"         → the caller's shouldStop() ended the probe early
  *
  * This module deliberately does NOT call discoverFeedFromStoreUrl from
  * feedDiscovery.ts (which remains the autodiscovery path used elsewhere).
@@ -22,7 +23,7 @@ import { logger } from "./logger";
  * feed-path-first, so they are kept separate.
  */
 
-export type TriageStatus = "recommend_deletion" | "recommend_add" | "manual_review";
+export type TriageStatus = "recommend_deletion" | "recommend_add" | "manual_review" | "incomplete";
 
 export interface TriageDiagnostics {
   siteAlive: boolean;
@@ -56,7 +57,9 @@ const LINK_KEYWORDS = ["all coffees", "coffees", "shop", "products", "collection
 
 // Order matters: probe dotted extensions before path segments so Shopify-style
 // `/collections/all.atom` is discovered before `/collections/all/feed`.
-const FEED_SUFFIXES = [".atom", ".rss", "/feed", "/rss", "/atom"];
+// "?format=rss" is Squarespace's feed for a page such as /shop; it is a query
+// parameter, so buildFeedUrls sets it with URLSearchParams.
+const FEED_SUFFIXES = [".atom", "?format=rss", ".rss", "/feed", "/rss", "/atom"];
 
 const MAX_PRODUCT_CANDIDATES = 12;
 
@@ -271,15 +274,17 @@ function collectProductPageCandidates(rootUrl: string, rootHtml: string): string
   return out.slice(0, MAX_PRODUCT_CANDIDATES);
 }
 
-function buildFeedUrls(productPageUrl: string): string[] {
+export function buildFeedUrls(productPageUrl: string): string[] {
   const trimmed = productPageUrl.replace(/\/$/, "");
   const urls: string[] = [];
   for (const suffix of FEED_SUFFIXES) {
-    if (suffix.startsWith(".")) {
-      urls.push(`${trimmed}${suffix}`);
-    } else {
-      urls.push(`${trimmed}${suffix}`);
+    if (suffix === "?format=rss") {
+      const u = new URL(trimmed);
+      u.searchParams.set("format", "rss");
+      urls.push(u.toString());
+      continue;
     }
+    urls.push(`${trimmed}${suffix}`);
   }
   return urls;
 }
@@ -400,52 +405,58 @@ function buildAliveDiagnostics(
   };
 }
 
-/** Crawl product pages and probe feed extensions; return recommend_add or manual_review. */
+const RECOMMENDATIONS: Record<"recommend_add" | "manual_review" | "incomplete", string> = {
+  recommend_add: "Discovered a working feed. Recommend add.",
+  manual_review: "Site is alive but no feed could be reconstructed automatically. Manual review needed.",
+  incomplete: "Stopped before every candidate was probed.",
+};
+
+/**
+ * Crawl product pages and probe feed extensions; return recommend_add,
+ * manual_review, or incomplete when shouldStop() turns true between probes.
+ * The source's own URL is never offered as its replacement.
+ */
 async function probeForWorkingFeed(
   source: FeedSource,
   root: string,
   alive: SiteAliveResult,
+  shouldStop: () => boolean,
 ): Promise<TriageResult> {
   const productPages = alive.rootHtml
     ? collectProductPageCandidates(root, alive.rootHtml)
     : STATIC_PRODUCT_PATHS.map((p) =>
         new URL(p, root + "/").toString().replace(/\/$/, ""),
       );
-
   const feedUrlsProbed: string[] = [];
-
-  for (const page of productPages) {
-    const feedUrls = buildFeedUrls(page);
-    for (const feedUrl of feedUrls) {
-      feedUrlsProbed.push(feedUrl);
-      const probe = await probeFeedCandidate(feedUrl);
-      if (probe.ok) {
-        return {
-          site: root,
-          sourceUrl: source.url,
-          name: source.name,
-          status: "recommend_add",
-          recommendation: `Discovered working feed at ${feedUrl}. Recommend add.`,
-          discoveredFeedUrl: feedUrl,
-          discoveredWebsite: root,
-          diagnostics: buildAliveDiagnostics(alive, productPages, feedUrlsProbed),
-        };
-      }
-    }
-  }
-
-  return {
+  const result = (status: keyof typeof RECOMMENDATIONS, feedUrl?: string): TriageResult => ({
     site: root,
     sourceUrl: source.url,
     name: source.name,
-    status: "manual_review",
-    recommendation:
-      "Site is alive but no feed could be reconstructed automatically. Manual review needed.",
+    status,
+    recommendation: RECOMMENDATIONS[status],
+    discoveredFeedUrl: feedUrl,
+    discoveredWebsite: feedUrl ? root : undefined,
     diagnostics: buildAliveDiagnostics(alive, productPages, feedUrlsProbed),
-  };
+  });
+
+  for (const page of productPages) {
+    for (const feedUrl of buildFeedUrls(page)) {
+      if (feedUrl === source.url) continue;
+      if (shouldStop()) return result("incomplete");
+      feedUrlsProbed.push(feedUrl);
+      const probe = await probeFeedCandidate(feedUrl);
+      if (probe.ok) return result("recommend_add", feedUrl);
+    }
+  }
+  return result("manual_review");
 }
 
-export async function triageFailedFeed(source: FeedSource): Promise<TriageResult> {
+const NEVER_STOP = (): boolean => false;
+
+export async function triageFailedFeed(
+  source: FeedSource,
+  shouldStop: () => boolean = NEVER_STOP,
+): Promise<TriageResult> {
   const root = rootOf(source);
   if (!root) {
     return {
@@ -477,18 +488,5 @@ export async function triageFailedFeed(source: FeedSource): Promise<TriageResult
     };
   }
 
-  return probeForWorkingFeed(source, root, alive);
-}
-
-export async function triageFailedFeeds(
-  sources: FeedSource[],
-  concurrency = 5,
-): Promise<TriageResult[]> {
-  const out: TriageResult[] = [];
-  for (let i = 0; i < sources.length; i += concurrency) {
-    const batch = sources.slice(i, i + concurrency);
-    const batchResults = await Promise.all(batch.map(triageFailedFeed));
-    out.push(...batchResults);
-  }
-  return out;
+  return probeForWorkingFeed(source, root, alive, shouldStop);
 }

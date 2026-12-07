@@ -11,7 +11,7 @@ interface SourceListProps {
   suggestionsByUrl: Record<string, FeedSuggestion>;
   busy: boolean;
   doAction: (action: string, payload: Record<string, string>) => Promise<void>;
-  dismissSuggestion: (oldUrl: string) => void;
+  dismissSuggestion: (oldUrl: string) => Promise<void>;
   fetchSources: () => Promise<void>;
 }
 

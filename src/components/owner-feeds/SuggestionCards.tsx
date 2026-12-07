@@ -4,8 +4,49 @@ interface SuggestionCardProps {
   suggestion: FeedSuggestion;
   busy: boolean;
   onApprove?: () => void;
-  onDismiss: () => void;
+  onDismiss: () => Promise<void>;
   onDelete?: () => void;
+  onUndo?: () => void;
+}
+
+const NEUTRAL_BUTTON = "px-3 py-1 rounded-md bg-gray-200 dark:bg-gray-700 text-xs";
+
+export function AutoReplacedCard({ suggestion, busy, onUndo, onDismiss }: SuggestionCardProps) {
+  return (
+    <div className="mx-4 mb-3 p-3 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50/60 dark:bg-sky-900/10">
+      <p className="text-xs font-medium text-sky-800 dark:text-sky-300 mb-1">Replaced automatically</p>
+      <p className="text-xs text-gray-600 dark:text-gray-400">The old feed failed several runs in a row. This feed passed validation.</p>
+      <p className="text-xs text-gray-500 break-all">old feed: {suggestion.suggestedFeedUrl}</p>
+      <div className="flex gap-2 mt-2">
+        <button onClick={onDismiss} disabled={busy} className="px-3 py-1 rounded-md bg-sky-600 text-white text-xs disabled:opacity-50">Keep new feed</button>
+        <button onClick={onUndo} disabled={busy} className={NEUTRAL_BUTTON}>Undo</button>
+      </div>
+    </div>
+  );
+}
+
+export function AutoDisabledCard({ busy, onDismiss }: SuggestionCardProps) {
+  return (
+    <div className="mx-4 mb-3 p-3 rounded-lg border border-red-200 dark:border-red-800 bg-red-50/60 dark:bg-red-900/10">
+      <p className="text-xs font-medium text-red-800 dark:text-red-300 mb-1">Turned off automatically</p>
+      <p className="text-xs text-gray-600 dark:text-gray-400">The site looked dead for 7 runs in a row. If you turn the feed back on, automatic repair leaves it alone until you dismiss this card.</p>
+      <div className="flex gap-2 mt-2">
+        <button onClick={onDismiss} disabled={busy} className={NEUTRAL_BUTTON}>Dismiss</button>
+      </div>
+    </div>
+  );
+}
+
+export function OwnerKeptCard({ busy, onDismiss }: SuggestionCardProps) {
+  return (
+    <div className="mx-4 mb-3 p-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40">
+      <p className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Original feed restored</p>
+      <p className="text-xs text-gray-600 dark:text-gray-400">Automatic repair is off for this feed.</p>
+      <div className="flex gap-2 mt-2">
+        <button onClick={onDismiss} disabled={busy} className={NEUTRAL_BUTTON}>Turn automatic repair back on</button>
+      </div>
+    </div>
+  );
 }
 
 export function RecommendAddCard({ suggestion, busy, onApprove, onDismiss }: SuggestionCardProps) {

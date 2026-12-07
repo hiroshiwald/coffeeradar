@@ -1,5 +1,6 @@
 import { Dispatch, SetStateAction, useState } from "react";
 import { FeedSuggestion } from "@/lib/types";
+import { describeRepairRun } from "@/lib/feedFilters";
 
 interface UseOwnerCronParams {
   setSuggestions: Dispatch<SetStateAction<FeedSuggestion[]>>;
@@ -13,26 +14,27 @@ export function useOwnerCron({ setSuggestions, fetchSources, setStatusMessage }:
 
   async function handleRescanFailed() {
     setRescanning(true);
-    setStatusMessage("Triaging failed feeds...");
-    const res = await fetch("/api/admin/sources", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "rescan_failed" }),
-    });
-    const data = await res.json();
-    if (data.suggestions) setSuggestions(data.suggestions);
-    if (res.ok) {
-      const results: Array<{ status: string }> = data.results ?? [];
-      const adds = results.filter((r) => r.status === "recommend_add").length;
-      const dels = results.filter((r) => r.status === "recommend_deletion").length;
-      const manual = results.filter((r) => r.status === "manual_review").length;
-      setStatusMessage(
-        `Triaged ${data.scanned ?? 0} failed feeds: ${adds} recommend add, ${dels} recommend deletion, ${manual} manual review.`,
-      );
-    } else {
-      setStatusMessage(data.error ?? "Rescan failed.");
+    setStatusMessage("Checking failed feeds (up to about 40 seconds)...");
+    try {
+      const res = await fetch("/api/admin/sources", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "rescan_failed" }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatusMessage(data.error ?? "Rescan failed.");
+        return;
+      }
+      setSuggestions(data.suggestions);
+      setStatusMessage(describeRepairRun(data));
+      await fetchSources();
+    } catch (err) {
+      console.error("Rescan failed:", err);
+      setStatusMessage("Rescan failed: the server did not return a valid response.");
+    } finally {
+      setRescanning(false);
     }
-    setRescanning(false);
   }
 
   async function handleRunCron() {

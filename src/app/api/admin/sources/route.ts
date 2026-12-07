@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   hasTurso,
-  upsertFeedSuggestion,
   listFeedSuggestions,
   deleteFeedSuggestion,
 } from "@/lib/db";
@@ -14,7 +13,7 @@ import {
   toggleMasterSource,
 } from "@/lib/sourceStore";
 import { discoverFeedFromStoreUrl } from "@/lib/feedDiscovery";
-import { triageFailedFeeds, TriageResult } from "@/lib/feedTriage";
+import { REPAIR_BUDGET_MS, runRepair, undoAutoReplace } from "@/lib/feedRepair";
 
 function isNonEmptyString(v: unknown): v is string {
   return typeof v === "string" && v.trim().length > 0;
@@ -26,6 +25,8 @@ function isValidUrl(v: unknown): v is string {
 }
 
 export const dynamic = "force-dynamic";
+// rescan_failed runs for up to REPAIR_BUDGET_MS plus one in-flight check.
+export const maxDuration = 60;
 
 export async function GET() {
   const health = await getSourceHealth();
@@ -55,31 +56,24 @@ async function handleAddFromStore(body: Record<string, unknown>) {
   return NextResponse.json({ sources, discovery });
 }
 
+// Owner's "Rescan failed feeds": suggestions only, never automatic changes.
+// Bounded by time; each click continues with the least recently checked feeds.
 async function handleRescanFailed() {
-  const health = await getSourceHealth();
-  const all = await listMasterSources();
-  const failed = all.filter((s) => health[s.url] === "error" && s.enabled !== false);
-  const results: TriageResult[] = await triageFailedFeeds(failed);
-
-  if (hasTurso()) {
-    for (const r of results) {
-      await upsertFeedSuggestion({
-        sourceUrl: r.sourceUrl,
-        suggestedFeedUrl: r.discoveredFeedUrl ?? null,
-        suggestedWebsite: r.discoveredWebsite ?? null,
-        preflightOk: r.status === "recommend_add",
-        reason:
-          r.status === "recommend_add"
-            ? "recommend_add"
-            : r.status === "recommend_deletion"
-              ? "site_dead"
-              : "manual_review",
-      });
-    }
-  }
-
+  const deadline = Date.now() + REPAIR_BUDGET_MS;
+  const run = await runRepair({ autoApply: false, minFailures: 1, shouldStop: () => Date.now() > deadline });
   const suggestions = hasTurso() ? await listFeedSuggestions() : [];
-  return NextResponse.json({ scanned: failed.length, results, suggestions });
+  return NextResponse.json({ ...run, suggestions });
+}
+
+async function handleUndoAutoReplace(body: Record<string, unknown>) {
+  const { currentUrl, originalUrl, name, website } = body;
+  if (!isValidUrl(currentUrl) || !isValidUrl(originalUrl) || !isNonEmptyString(name) || !isValidUrl(website)) {
+    return NextResponse.json({ error: "currentUrl, originalUrl and website must be valid URLs, name must be a non-empty string" }, { status: 400 });
+  }
+  await undoAutoReplace({ currentUrl, originalUrl, name, website });
+  const sources = await listMasterSources();
+  const suggestions = hasTurso() ? await listFeedSuggestions() : [];
+  return NextResponse.json({ sources, suggestions });
 }
 
 async function handleDeleteDeadSource(body: Record<string, unknown>) {
@@ -172,6 +166,7 @@ export async function POST(request: NextRequest) {
     case "delete_dead_source": return handleDeleteDeadSource(body);
     case "approve_suggestion": return handleApproveSuggestion(body);
     case "dismiss_suggestion": return handleDismissSuggestion(body);
+    case "undo_auto_replace":  return handleUndoAutoReplace(body);
     case "add":                return handleAdd(body);
     case "remove":             return handleRemove(body);
     case "toggle":             return handleToggle(body);

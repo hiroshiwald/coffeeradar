@@ -123,12 +123,15 @@ The owner credentials always work as a fallback login. Site users are stored in 
 ### Owner/Admin (Basic Auth protected)
 
 - `GET /owner/feeds` — Owner feed management UI and site user management.
-- `GET /api/admin/sources` — Source list + health.
+- `GET /api/admin/sources` — Source list, health, failure reasons, and repair cards.
 - `POST /api/admin/sources` — Source actions:
   - `add_from_store` (auto-discover feed URL from store URL)
   - `add`
   - `toggle`
   - `remove`
+  - `rescan_failed` (checks failed feeds for about 35 seconds and writes suggestion cards; it never changes the feed list. Click again to continue.)
+  - `approve_suggestion`, `dismiss_suggestion`, `delete_dead_source`
+  - `undo_auto_replace` (restores a feed the daily repair replaced and turns automatic repair off for it)
 - `GET /api/admin/sources/csv` — Export source list CSV.
 - `GET/POST /api/admin/site-auth` — List/add/remove site users.
 - `POST /api/admin/refresh` — Runs the same refresh as `/api/cron`. The owner page's Run cron button calls it, because the browser cannot send `CRON_SECRET`.
@@ -138,6 +141,10 @@ The owner credentials always work as a fallback login. Site users are stored in 
 - `GET /api/cron` — Runs feed refresh, writes DB records, and cleans old data.
   - Intended to be called by Vercel cron.
   - Validates bearer token if `CRON_SECRET` is set.
+- `GET /api/cron/triage` — Daily automatic feed repair at 08:00 UTC. Returns 503 if `CRON_SECRET` is not set.
+  - A feed that failed 3 runs in a row gets a replacement feed if one passes validation. The owner page shows an Undo card.
+  - A feed whose site looked dead for 7 runs in a row is turned off. The owner page shows a card.
+  - A feed with an automatic-repair card is left alone until the owner dismisses the card.
 
 ---
 
@@ -153,7 +160,7 @@ SESSION_SECRET=          # Random string, min 32 chars (required in production)
 
 # Optional
 SITE_PROTECTION_ENABLED= # Set to "false" to explicitly disable site protection
-CRON_SECRET=             # Protect /api/cron with bearer auth
+CRON_SECRET=             # Bearer auth for /api/cron; required for /api/cron/triage
 NEXT_PUBLIC_TIP_URL=     # https URL for the tip link (owner card can override)
 NEXT_PUBLIC_SUGGEST_EMAIL= # Address behind "Suggest a roaster" on /roasters
 
@@ -219,7 +226,7 @@ Current suites in `src/lib/__tests__/`:
 - `roasterSummary.test.ts` — Source-to-coffee join, active count, letter grouping
 - `feedTriage.test.ts` — Two-step triage for failed feeds
 - `feedValidator.test.ts` — Feed URL validation
-- `feedSuggestion.test.ts` — Feed replacement suggestions
+- `feedRepair.test.ts` — Repair decisions, candidate selection, bounded runs, Undo
 - `tipUrl.test.ts` — Tip URL validation
 - `tipLink.test.ts` — Tip link gating and admin input validation
 - `tipLinkStore.test.ts` — Tip link settings fallback without Turso
@@ -285,6 +292,7 @@ This cleanup is run during cron refresh and manual refresh flows.
 - `src/app/api/admin/site-auth/route.ts` — Site user management API.
 - `src/app/api/admin/tip-link/route.ts` — Tip link settings API (read and save).
 - `src/app/api/cron/route.ts` — Scheduled refresh endpoint.
+- `src/app/api/cron/triage/route.ts` — Scheduled automatic feed repair endpoint.
 
 ### Auth and security
 - `src/middleware.ts` — Auth middleware with fail-closed error handling. Next.js loads middleware only from `src/` because the app lives in `src/app`; a file at the repo root is ignored, and `middleware.test.ts` fails if one appears there.
@@ -329,7 +337,7 @@ This cleanup is run during cron refresh and manual refresh flows.
 
 ## Deployment notes
 
-- Project is configured for Vercel cron at `0 6 * * *` (UTC) hitting `/api/cron`.
+- Project is configured for Vercel cron at `0 6 * * *` (UTC) hitting `/api/cron`, and `0 8 * * *` hitting `/api/cron/triage`. The Hobby plan allows each cron to run once a day, at any time within its hour.
 - Ensure environment variables are set in deployment environment (see [Environment variables](#environment-variables)).
 - If using Turso, verify DB URL/token and connectivity before enabling cron.
 - Site protection activates automatically when `OWNER_PASSWORD` is set — no extra toggle needed.
