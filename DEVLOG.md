@@ -1114,3 +1114,8 @@ An 8-lens adversarial review raised 32 findings; each went to 3 independent skep
 - **Changed**: the preview line moved from the card to `formatters.formatPreviewLine`, with tests for a missing date and a missing price. The `previewFeed` doc comment no longer says the site would add every listed coffee: the refresh adds only coffees from the last 30 days, and the listed dates show which ones.
 - **Tests**: a route case where the recommend_add card offers a different feed (404, no fetch). Removing `c.suggestedFeedUrl === url` from the guard now fails it; before, every test still passed. `npm test` 437/437, E2E 29/29, build clean.
 - **Not tested**: the card key. The unit tests run in Node with no component setup, and an E2E check would need a repair run to rewrite a card while the page is open.
+
+### 2026-12-08 — Microsoft Clarity tag
+- **Changed**: `src/app/layout.tsx` has a second inline `<head>` script, after the theme script, with the standard Microsoft Clarity loader for project `zpiise5vuf`. It loads `https://www.clarity.ms/tag/zpiise5vuf` async on every page, including `/login` and the owner pages.
+- **Affected**: every page. No CSP is set in `next.config.mjs` or `vercel.json`, so nothing blocks the script.
+- **Tests**: no new branch, so no new test. On `next start`, `/login` has the tag in `<head>`, `window.clarity` is a function and no page error is thrown. `npm test` 437/437, E2E 29/29, build clean.
