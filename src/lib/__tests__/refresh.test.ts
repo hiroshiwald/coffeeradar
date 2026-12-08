@@ -39,7 +39,12 @@ describe("runRefresh", () => {
   });
 
   it("gives the checks a deadline 40 seconds after the refresh started", async () => {
-    await runRefresh(() => 1_000);
+    // Each call is one second later, so a deadline taken after the feeds fails.
+    let calls = 0;
+    await runRefresh(() => {
+      calls += 1;
+      return calls * 1_000;
+    });
     expect(vi.mocked(runAvailabilityChecks).mock.calls.at(-1)?.[1]).toBe(41_000);
   });
 

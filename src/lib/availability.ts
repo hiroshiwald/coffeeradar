@@ -33,24 +33,35 @@ export function judgePageStatus(status: number): Availability {
   return "unknown";
 }
 
-async function checkShopifyJson(link: string): Promise<Availability> {
-  const jsonUrl = shopifyProductJsonUrl(link);
-  if (jsonUrl === null) return "unknown";
+// "no_json" when the store answers without Shopify product JSON (404, or a body
+// of another kind): it is not Shopify, or the product is gone, so the page
+// decides. A failed request (timeout, network error, 429, 5xx) is "unknown":
+// a sold-out Shopify page still loads, so its page would wrongly say available.
+async function checkShopifyJson(jsonUrl: string): Promise<Availability | "no_json"> {
   const res = await fetchBody(jsonUrl);
-  if (res === null || !res.ok) return "unknown";
+  if (res === null) return "unknown";
+  if (res.status === 404) return "no_json";
+  if (!res.ok) return "unknown";
+  let body: unknown;
   try {
-    return judgeShopifyProduct(JSON.parse(res.body));
+    body = JSON.parse(res.body);
   } catch {
-    // Not JSON: the store is not Shopify, or a challenge page answered.
-    return "unknown";
+    // Not JSON: the store is not Shopify.
+    return "no_json";
   }
+  const verdict = judgeShopifyProduct(body);
+  if (verdict === "unknown") return "no_json";
+  return verdict;
 }
 
 // Shopify's product JSON first, because it shows sold-out and retired products
-// whose pages still load. When it gives no answer, the page's own status.
+// whose pages still load. When the store has no such JSON, the page's status.
 export async function checkAvailability(link: string): Promise<Availability> {
-  const fromJson = await checkShopifyJson(link);
-  if (fromJson !== "unknown") return fromJson;
+  const jsonUrl = shopifyProductJsonUrl(link);
+  if (jsonUrl !== null) {
+    const fromJson = await checkShopifyJson(jsonUrl);
+    if (fromJson !== "no_json") return fromJson;
+  }
   const page = await fetchBody(link);
   if (page === null) return "unknown";
   return judgePageStatus(page.status);
@@ -61,16 +72,48 @@ export interface AvailabilitySummary {
   unavailable: number;
 }
 
-// Checks coffees in COFFEES_TO_CHECK_SQL order until the deadline. No check
-// starts after it, and one already running ends within FEED_TIMEOUT_MS.
+type CoffeeLink = { id: string; link: string };
+
+// Coffees grouped by store host. Each group keeps the check order, and groups
+// come in the order of their first coffee.
+export function groupByHost(coffees: CoffeeLink[]): CoffeeLink[][] {
+  const groups = new Map<string, CoffeeLink[]>();
+  for (const coffee of coffees) {
+    let host = coffee.link;
+    if (URL.canParse(coffee.link)) host = new URL(coffee.link).host;
+    const group = groups.get(host);
+    if (group === undefined) groups.set(host, [coffee]);
+    else group.push(coffee);
+  }
+  return [...groups.values()];
+}
+
+// One store's coffees, one request at a time, so a burst cannot trip the
+// store's rate limit (see the 2026-05-12 revert in DEVLOG.md). Stops at the
+// deadline and at the first check with no answer: the store is down or is
+// limiting requests. Coffees not checked keep their place for the next run.
+async function checkStore(coffees: CoffeeLink[], now: () => number, deadline: number): Promise<AvailabilityResult[]> {
+  const results: AvailabilityResult[] = [];
+  for (const coffee of coffees) {
+    if (now() > deadline) break;
+    const availability = await checkAvailability(coffee.link);
+    results.push({ id: coffee.id, availability });
+    if (availability === "unknown") break;
+  }
+  return results;
+}
+
+// Checks coffees in COFFEES_TO_CHECK_SQL order, AVAILABILITY_CONCURRENCY stores
+// at a time, until the deadline. No check starts after it; one already running
+// ends within two FEED_TIMEOUT_MS (the JSON, then the page).
 export async function runAvailabilityChecks(now: () => number, deadline: number): Promise<AvailabilitySummary> {
-  const coffees = await listCoffeesToCheck();
+  const stores = groupByHost(await listCoffeesToCheck());
   const results: AvailabilityResult[] = [];
   let next = 0;
   async function worker(): Promise<void> {
-    while (next < coffees.length && now() <= deadline) {
-      const coffee = coffees[next++];
-      results.push({ id: coffee.id, availability: await checkAvailability(coffee.link) });
+    while (next < stores.length && now() <= deadline) {
+      const store = stores[next++];
+      results.push(...(await checkStore(store, now, deadline)));
     }
   }
   await Promise.all(Array.from({ length: AVAILABILITY_CONCURRENCY }, () => worker()));

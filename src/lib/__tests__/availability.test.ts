@@ -6,7 +6,7 @@ vi.mock("../db", () => ({
 }));
 
 import {
-  checkAvailability, judgePageStatus, judgeShopifyProduct, runAvailabilityChecks, shopifyProductJsonUrl,
+  checkAvailability, groupByHost, judgePageStatus, judgeShopifyProduct, runAvailabilityChecks, shopifyProductJsonUrl,
 } from "../availability";
 import { listCoffeesToCheck, saveAvailability } from "../db";
 
@@ -95,6 +95,23 @@ describe("checkAvailability", () => {
     expect(await checkAvailability(LINK)).toBe("unknown");
   });
 
+  it("falls back to the page when the JSON is not a Shopify product", async () => {
+    mockFetch({ [JSON_URL]: { status: 200, body: JSON.stringify({ id: 1 }) }, [LINK]: { status: 404 } });
+    expect(await checkAvailability(LINK)).toBe("unavailable");
+  });
+
+  // A sold-out or archived Shopify page still loads, so after a failed JSON
+  // request the page would wrongly show a hidden coffee again.
+  it.each([
+    ["503", { [JSON_URL]: { status: 503 } }],
+    ["429", { [JSON_URL]: { status: 429 } }],
+    ["unreachable", {}],
+  ])("is unknown and skips the page when the JSON request fails (%s)", async (_case, jsonAnswer) => {
+    const fetchSpy = mockFetch({ ...jsonAnswer, [LINK]: { status: 200, body: "<html>Sold out</html>" } });
+    expect(await checkAvailability(LINK)).toBe("unknown");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
   it("checks only the page for a link that is not a Shopify product", async () => {
     const link = "https://wp.example/product/kenya-aa/";
     const fetchSpy = mockFetch({ [link]: { status: 410 } });
@@ -108,7 +125,52 @@ describe("checkAvailability", () => {
   });
 });
 
+describe("groupByHost", () => {
+  it("groups coffees by store and keeps the check order", () => {
+    const a1 = { id: "a1", link: "https://a.example/products/1" };
+    const b1 = { id: "b1", link: "https://b.example/products/1" };
+    const a2 = { id: "a2", link: "https://a.example/products/2" };
+    const bad = { id: "bad", link: "http://" };
+    expect(groupByHost([a1, b1, a2, bad])).toEqual([[a1, a2], [b1], [bad]]);
+  });
+});
+
 describe("runAvailabilityChecks", () => {
+  it("sends one request at a time to each store", async () => {
+    vi.mocked(listCoffeesToCheck).mockResolvedValue(
+      ["a", "b", "c"].map((id) => ({ id, link: `https://shop.example/products/${id}` })),
+    );
+    let inFlight = 0;
+    let most = 0;
+    globalThis.fetch = vi.fn(async () => {
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight -= 1;
+      return new Response(product(true, []), { status: 200 });
+    }) as unknown as typeof fetch;
+    expect(await runAvailabilityChecks(() => 0, 1000)).toEqual({ checked: 3, unavailable: 0 });
+    expect(most).toBe(1);
+  });
+
+  it("stops a store at its first check with no answer and goes on with other stores", async () => {
+    vi.mocked(listCoffeesToCheck).mockResolvedValue([
+      { id: "a", link: "https://busy.example/products/a" },
+      { id: "b", link: "https://busy.example/products/b" },
+      { id: "c", link: "https://shop.example/products/c" },
+    ]);
+    const fetchSpy = mockFetch({
+      "https://busy.example/products/a.js": { status: 429 },
+      "https://busy.example/products/b.js": { status: 200, body: product(false, []) },
+      "https://shop.example/products/c.js": { status: 200, body: product(false, []) },
+    });
+    expect(await runAvailabilityChecks(() => 0, 1000)).toEqual({ checked: 2, unavailable: 1 });
+    expect(fetchSpy).not.toHaveBeenCalledWith("https://busy.example/products/b.js", expect.anything());
+    expect(vi.mocked(saveAvailability).mock.calls[0][0]).toEqual(
+      expect.arrayContaining([{ id: "a", availability: "unknown" }, { id: "c", availability: "unavailable" }]),
+    );
+  });
+
   it("checks every coffee, saves every result and counts the unavailable", async () => {
     vi.mocked(listCoffeesToCheck).mockResolvedValue([
       { id: "a", link: "https://shop.example/products/a" },
@@ -123,6 +185,19 @@ describe("runAvailabilityChecks", () => {
     expect(vi.mocked(saveAvailability).mock.calls[0][0]).toEqual(
       expect.arrayContaining([{ id: "a", availability: "available" }, { id: "b", availability: "unavailable" }]),
     );
+  });
+
+  it("stops inside a store when the deadline passes", async () => {
+    vi.mocked(listCoffeesToCheck).mockResolvedValue([
+      { id: "a", link: "https://shop.example/products/a" },
+      { id: "b", link: "https://shop.example/products/b" },
+    ]);
+    let clock = 0;
+    globalThis.fetch = vi.fn(async () => {
+      clock = 2000;
+      return new Response(product(true, []), { status: 200 });
+    }) as unknown as typeof fetch;
+    expect(await runAvailabilityChecks(() => clock, 1000)).toEqual({ checked: 1, unavailable: 0 });
   });
 
   it("starts no check after the deadline", async () => {
