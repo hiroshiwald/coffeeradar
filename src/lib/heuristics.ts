@@ -17,11 +17,19 @@ export function hasRetiredTag(tags: readonly string[]): boolean {
   return tags.some((t) => RETIRED_TAGS.has(t.trim().toLowerCase()));
 }
 
-// Matches any of the words as a whole word, ignoring case, with an optional
-// plural "s" or "es".
+// A word and its plural: "es" after s, x, z, ch or sh ("patches"), else "s"
+// ("pins", not "Pines"). A space in the word also matches a hyphen ("single-origin").
+function wordForm(word: string): string {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "[\\s\\-]+");
+  const plural = /(s|x|z|ch|sh)$/.test(word) ? "(?:es)?" : "s?";
+  return escaped + plural;
+}
+
+// Matches any of the words as a whole word, ignoring case. A combining accent
+// counts as part of a word, so "pin" does not match a decomposed "Piña".
 function wholeWords(words: readonly string[]): RegExp {
-  const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${escaped.join("|")})(?:s|es)?(?![\\p{L}\\p{N}])`, "iu");
+  const forms = words.map(wordForm).join("|");
+  return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${forms})(?![\\p{L}\\p{M}\\p{N}])`, "iu");
 }
 
 const MERCH_WORD = wholeWords(MERCH_KEYWORDS);

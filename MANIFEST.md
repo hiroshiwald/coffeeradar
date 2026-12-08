@@ -21,7 +21,7 @@
 | `src/lib/feedDiscovery.ts` | Discovers feed URLs from store URLs via autodiscovery and common paths; fetches each step's candidates at once, about 15 s at worst | `discoverFeedFromStoreUrl()` |
 | `src/lib/feedTriage.ts` | Two-step triage for one failed feed: home-page check (alive, dead on strong evidence only, or blocked), then feed probing | `triageFailedFeed()`, `buildFeedUrls()` |
 | `src/lib/feedRepair.ts` | Bounded repair runner for failed feeds — picks candidates, triages, validates, saves cards or applies changes | `runRepair()`, `decideRepair()`, `selectCandidates()`, `undoAutoReplace()`, `REPAIR_BUDGET_MS`, `FEED_REPAIR_BUDGET_MS`, `AUTO_REPLACE_MIN_FAILURES`, `AUTO_DISABLE_MIN_FAILURES` |
-| `src/lib/feedValidator.ts` | Validates feed URL returns parseable XML with entries; bounded fetch shared with feedDiscovery and feedPreview | `validateFeedUrl()`, `fetchBody()`, `isCoffeeEntry()`, `looksLikeFeed()` |
+| `src/lib/feedValidator.ts` | Validates feed URL returns parseable XML with entries; bounded fetch shared with feedDiscovery and feedPreview | `validateFeedUrl()`, `fetchBody()`, `looksLikeFeed()` |
 | `src/lib/feedPreview.ts` | The newest coffees in a suggested feed, for the owner's Preview button | `previewFeed()`, `PREVIEW_LIMIT` |
 | `src/lib/coffeeFilters.ts` | Client-side filtering and sorting logic | `filterCoffees()`, `sortCoffees()`, `countNotes()` |
 | `src/lib/roasterSummary.ts` | Joins feed sources to coffees for the roasters index | `summarizeRoasters()`, `countActive()`, `groupLetter()`, `groupByLetter()` |

@@ -219,6 +219,19 @@ describe("isMerchandise", () => {
     expect(isMerchandise(title, "", [])).toBe(true);
   });
 
+  it("adds es only after s, x, z, ch or sh", () => {
+    expect(isMerchandise("Twin Pines Blend", "Coffee", [])).toBe(false);
+  });
+
+  it("does not end a word at a combining accent", () => {
+    // "Piña" with the tilde as a separate character (NFD).
+    expect(isMerchandise("Pin\u0303a Colada Co-Ferment", "Coffee", [])).toBe(false);
+  });
+
+  it("matches a hyphen where a word list has a space", () => {
+    expect(isMerchandise("Ethiopia Filter Roast", "Single-Origin", [])).toBe(false);
+  });
+
   it.each(["Kenya AA - Filter", "Kona Peaberry (5lb Bag)", "Cup of Excellence Lot 4", "K-Cup Brewers Pack"])(
     "keeps coffee-name words on a coffee product type: %s",
     (title) => {
@@ -233,6 +246,7 @@ describe("isMerchandise", () => {
 
   it("flags other merch words on a coffee product type", () => {
     expect(isMerchandise("Camp Mug", "Coffee", [])).toBe(true);
+    expect(isMerchandise("Hario Filter Paper", "Coffee", [])).toBe(true);
   });
 
   it("flags an item word in the product type", () => {

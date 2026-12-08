@@ -330,7 +330,7 @@ This cleanup is run during cron refresh and manual refresh flows.
 - `src/lib/availability.ts` — Product page checks that hide coffees the store no longer sells.
 - `src/lib/feedParserHelpers.ts` — Pure helpers for image, price, and text extraction.
 - `src/lib/feedDiscovery.ts` — Store URL to feed URL discovery (logs failures via `logger`).
-- `src/lib/heuristics.ts` — Coffee type, process, tasting note and merchandise logic. A product is merch by whole words: a merch category in its title or product type, a merch item in its product type, a merch category in a tag, or a merch word in its title. When the product type names coffee, only title words that never name a coffee count, so "Filter Roast" and "5lb Bag" stay coffees.
+- `src/lib/heuristics.ts` — Coffee type, process, tasting note and merchandise logic. A product is merch by whole words: a merch category in its title or product type, a merch item in its product type, a merch category in a tag, or a merch word in its title. When the product type names coffee, tags are not read and title words that also name coffees (filter, bag, pouch, cup, class, brewer) do not count, so "Filter Roast" and "5lb Bag" stay coffees.
 - `src/lib/heuristicsData.ts` — Static vocabularies and regexes consumed by `heuristics.ts`.
 - `src/lib/logger.ts` — Tiny console wrapper, silent under Vitest.
 
