@@ -1,4 +1,4 @@
-import { ApiResponse } from "./types";
+import { ApiResponse, FeedPreview } from "./types";
 
 /**
  * Reads a `/api/coffees` response at the network boundary.
@@ -18,4 +18,18 @@ function isApiResponse(v: unknown): v is ApiResponse {
   if (typeof v !== "object" || v === null) return false;
   const o = v as Record<string, unknown>;
   return Array.isArray(o.coffees) && typeof o.meta === "object" && o.meta !== null;
+}
+
+/** Checks the preview_feed reply at the client boundary. */
+export function isFeedPreview(v: unknown): v is FeedPreview {
+  if (typeof v !== "object" || v === null) return false;
+  const o = v as Record<string, unknown>;
+  if (typeof o.total !== "number" || !Array.isArray(o.items)) return false;
+  return o.items.every(isFeedPreviewItem);
+}
+
+function isFeedPreviewItem(v: unknown): boolean {
+  if (typeof v !== "object" || v === null) return false;
+  const o = v as Record<string, unknown>;
+  return typeof o.coffee === "string" && typeof o.date === "string" && typeof o.price === "string";
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readApiResponse } from "../apiResponse";
+import { isFeedPreview, readApiResponse } from "../apiResponse";
 
 const VALID = {
   coffees: [],
@@ -32,5 +32,21 @@ describe("readApiResponse", () => {
   it("rejects a 200 that is not JSON", async () => {
     const res = new Response("<html>", { status: 200 });
     await expect(readApiResponse(res)).rejects.toThrow();
+  });
+});
+
+describe("isFeedPreview", () => {
+  it("accepts the preview_feed reply", () => {
+    expect(isFeedPreview({ total: 2, items: [{ coffee: "Kenya", date: "", price: "$22.00" }] })).toBe(true);
+  });
+
+  it.each([
+    null,
+    { total: "2", items: [] },
+    { total: 2 },
+    { total: 2, items: [{ coffee: "Kenya", date: "" }] },
+    { total: 2, items: [null] },
+  ])("rejects %j", (v) => {
+    expect(isFeedPreview(v)).toBe(false);
   });
 });

@@ -132,6 +132,7 @@ The owner credentials always work as a fallback login, even when the database is
   - `rescan_failed` (writes suggestion cards for failed feeds; it never changes the feed list. It starts no new feed after 35 seconds, and a feed starts no new probe after 20 seconds, so one request can take about 50 seconds. The message says how many feeds were not checked yet. Click again to continue. Without Turso, one request checks every failed feed and saves no cards.)
   - `approve_suggestion`, `dismiss_suggestion`, `delete_dead_source`
   - `undo_auto_replace` (restores a feed the daily repair replaced and turns automatic repair off for it)
+  - `preview_feed` (the newest 5 coffees in a feed and the feed's coffee count; only a feed that a Recommend add card offers, else 404; 502 with the reason when the feed cannot be read)
 - `GET /api/admin/sources/csv` — Export source list CSV.
 - `GET/POST /api/admin/site-auth` — List/add/remove site users.
 - `POST /api/admin/refresh` — Runs the same refresh as `/api/cron`. The owner page's Run cron button calls it, because the browser cannot send `CRON_SECRET`.
@@ -144,6 +145,7 @@ The owner credentials always work as a fallback login, even when the database is
 - `GET /api/cron/triage` — Daily automatic feed repair at 08:00 UTC. Returns 503 if `CRON_SECRET` is not set.
   - A feed that failed 3 runs in a row gets a replacement feed if one passes validation. The owner page shows an Undo card.
   - A feed that failed 7 or more runs in a row is turned off if its site looked dead on two checks in a row. The owner page shows a card.
+  - A site counts as dead only on strong evidence: its own domain does not exist, its own server refuses the connection, or its home page answers 404 or 410. A failure after a redirect, a timeout, a connection error, a redirect to another domain, or any other error status (for example 429 or 503 from bot protection) gives a "Manual review needed" card. A home page that answers 401 or 403 still gets its feeds probed. The deletion, turned-off and manual review cards say in plain words what the check found.
   - A feed with an automatic-repair card is left alone until the owner dismisses the card.
 
 ---
@@ -217,7 +219,7 @@ Current suites in `src/lib/__tests__/`:
 - `apiResponse.test.ts` — `/api/coffees` response validation at the client boundary
 - `feedFetcher.test.ts` — Concurrent feed fetch orchestration
 - `coffeeFilters.test.ts` — Client-side filtering logic
-- `formatters.test.ts` — Date and text formatting utilities
+- `formatters.test.ts` — Date and text formatting utilities, including the Preview line
 - `noteColors.test.ts` — Tasting note color mapping
 - `heuristics.test.ts` — Coffee type and process heuristics
 - `heuristicsHelpers.test.ts` — Tokenization, noise filtering, and case normalization
@@ -226,14 +228,17 @@ Current suites in `src/lib/__tests__/`:
 - `dbInit.test.ts` — `ensureDbInit` runs once for parallel callers and retries after a failure; `migrateSchema` ignores only "duplicate column"
 - `siteAuth.test.ts` — `isAuthData` type guard
 - `roasterSummary.test.ts` — Source-to-coffee join, active count, letter grouping
-- `feedTriage.test.ts` — Two-step triage for failed feeds
+- `feedTriage.test.ts` — Two-step triage for failed feeds; which home-page results count as dead
+- `feedSuggestions.test.ts` — Repair cards store what the site check found; old dead cards with no reason are removed
 - `feedValidator.test.ts` — Feed URL validation
 - `feedRepair.test.ts` — Repair decisions, candidate selection, bounded runs, Undo
 - `tipUrl.test.ts` — Tip URL validation
+- `httpUrl.test.ts` — Only http and https addresses become links on repair cards
+- `feedPreview.test.ts` — Preview order, merchandise filter, coffee count, and the reasons for a feed that cannot be read or is a web page
 - `tipLink.test.ts` — Tip link gating and admin input validation
 - `tipLinkStore.test.ts` — Tip link settings fallback without Turso
 - `cronTriageRoute.test.ts` — `/api/cron/triage` auth and run
-- `adminSourcesRoute.test.ts` — Rescan options and errors, Undo input checks
+- `adminSourcesRoute.test.ts` — Rescan options and errors, Undo input checks, Preview only for a suggested feed
 - `feedDiscovery.test.ts` — Quick Add feed discovery and its time limit
 - `loginRoute.test.ts` — Sign-in with the database down
 
@@ -242,9 +247,9 @@ Current suites in `src/lib/__tests__/`:
 `npm run test:e2e` builds the app and runs `e2e/app.e2e.ts` against `next start`. `e2e/setup.ts` starts:
 
 - `e2e/hrana-server.mjs`, a small libSQL HTTP server on a temporary SQLite file. The app's database client speaks only HTTP, so a file URL does not work.
-- `e2e/mockSites.ts`, three local roaster sites: one working feed, one moved feed, and one dead site.
+- `e2e/mockSites.ts`, four local roaster sites: one working feed, one moved feed, one dead site (nothing listens on its port, 2), and one site behind bot protection (503 with a challenge page).
 
-The tests cover the owner Basic Auth guard and the cross-site write check, visitor login, its error message, and the redirect check (including `/.//host`), the cron routes, the 30-day display window and search, failure reasons, the Run Cron and Rescan buttons and their error messages, automatic repair with Undo, and Quick Add by store URL. They need Node 22 or later (`node:sqlite`) and Playwright with Chromium installed, because Playwright is loaded at run time and is not a project dependency. Setup prints the folder that holds the logs and the database.
+The tests cover the owner Basic Auth guard and the cross-site write check, visitor login, its error message, and the redirect check (including `/.//host`), the cron routes, the 30-day display window and search, failure reasons, the Run Cron and Rescan buttons and their error messages, automatic repair with Undo, Quick Add by store URL, and the error page during a database outage (a switch in `e2e/hrana-server.mjs`). They need Node 22 or later (`node:sqlite`) and Playwright with Chromium installed, because Playwright is loaded at run time and is not a project dependency. Setup prints the folder that holds the logs and the database.
 
 ---
 

@@ -49,12 +49,14 @@ function opts(over: Partial<RepairOptions> = {}): RepairOptions {
 }
 
 function row(sourceUrl: string, reason: string, checkedAt = "2026-12-01 00:00:00", suggestedFeedUrl: string | null = null): FeedSuggestionRow {
-  return { sourceUrl, suggestedFeedUrl, suggestedWebsite: null, preflightOk: false, reason, checkedAt };
+  return { sourceUrl, suggestedFeedUrl, suggestedWebsite: null, preflightOk: false, reason, siteCheck: null, checkedAt };
 }
 
+// A dead verdict comes with its evidence; every other result had a working home page.
 function triage(status: TriageResult["status"], discoveredFeedUrl?: string): TriageResult {
+  const siteCheck = status === "recommend_deletion" ? "dns_not_found" : "ok";
   return {
-    site: SOURCE.website, sourceUrl: OLD, name: SOURCE.name, status,
+    site: SOURCE.website, sourceUrl: OLD, name: SOURCE.name, status, siteCheck,
     recommendation: "", discoveredFeedUrl, diagnostics: {} as TriageResult["diagnostics"],
   };
 }
@@ -194,7 +196,7 @@ describe("runRepair outcomes", () => {
     expect(mocks.addOrUpdateMasterSource).not.toHaveBeenCalled();
     expect(mocks.removeMasterSource).not.toHaveBeenCalled();
     expect(mocks.upsertFeedSuggestion).toHaveBeenCalledWith({
-      sourceUrl: OLD, suggestedFeedUrl: null, preflightOk: false, reason: "manual_review",
+      sourceUrl: OLD, suggestedFeedUrl: null, preflightOk: false, reason: "manual_review", siteCheck: "ok",
     });
   });
 
@@ -205,7 +207,7 @@ describe("runRepair outcomes", () => {
     expect(mocks.addOrUpdateMasterSource).not.toHaveBeenCalled();
     expect(mocks.removeMasterSource).not.toHaveBeenCalled();
     expect(mocks.upsertFeedSuggestion).toHaveBeenCalledWith({
-      sourceUrl: OLD, suggestedFeedUrl: NEW, preflightOk: true, reason: "recommend_add",
+      sourceUrl: OLD, suggestedFeedUrl: NEW, preflightOk: true, reason: "recommend_add", siteCheck: "ok",
     });
   });
 
@@ -215,7 +217,7 @@ describe("runRepair outcomes", () => {
     await runRepair(opts({ minFailures: 3 }));
     expect(mocks.addOrUpdateMasterSource).toHaveBeenCalledWith({ ...SOURCE, enabled: false });
     expect(mocks.upsertFeedSuggestion).toHaveBeenCalledWith({
-      sourceUrl: OLD, suggestedFeedUrl: null, preflightOk: false, reason: "auto_disabled",
+      sourceUrl: OLD, suggestedFeedUrl: null, preflightOk: false, reason: "auto_disabled", siteCheck: "dns_not_found",
     });
     const order = (fn: { mock: { invocationCallOrder: number[] } }) => fn.mock.invocationCallOrder[0];
     expect(order(mocks.upsertFeedSuggestion)).toBeLessThan(order(mocks.addOrUpdateMasterSource));
@@ -289,7 +291,7 @@ describe("runRepair time limits", () => {
     const run = await runRepair(opts({ autoApply: false }));
     expect(run.outcomes[0]).toEqual(expect.objectContaining({ action: "recommend_add", newUrl: NEW }));
     expect(mocks.upsertFeedSuggestion).toHaveBeenCalledWith({
-      sourceUrl: OLD, suggestedFeedUrl: NEW, preflightOk: true, reason: "recommend_add",
+      sourceUrl: OLD, suggestedFeedUrl: NEW, preflightOk: true, reason: "recommend_add", siteCheck: "ok",
     });
   });
 

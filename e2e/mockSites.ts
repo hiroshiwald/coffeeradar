@@ -1,8 +1,12 @@
-// Three fake roaster sites on one local server, told apart by host:
-// - fresh (127.0.0.2): a working Shopify feed with two recent coffees.
-// - moved (127.0.0.3): the listed feed is gone (404); the shop still works and
+// Fake roaster sites. Three share one local server, told apart by host:
+// - fresh   (127.0.0.2): a working Shopify feed with two recent coffees.
+// - moved   (127.0.0.3): the listed feed is gone (404); the shop still works and
 //   serves a feed at /collections/all.atom, which triage probes first.
-// - dead  (127.0.0.4): every request returns 503.
+// - blocked (127.0.0.5): bot protection; every request gets 503 and a
+//   challenge page. The site is up, so it must never count as dead.
+// - dead    (127.0.0.4:2): nothing listens, so connections are refused. Port 2 is
+//   below the range the system hands out for port 0 and is not on fetch's
+//   blocked-port list, so no other test server can take it.
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -13,6 +17,7 @@ export interface MockSites {
   fresh: { name: string; website: string; feed: string };
   moved: { name: string; website: string; feed: string; replacementFeed: string };
   dead: { name: string; website: string; feed: string };
+  blocked: { name: string; website: string; feed: string };
   close: () => Promise<void>;
 }
 
@@ -47,10 +52,11 @@ function atomFeed(origin: string, entries: Array<[string, number]>): string {
 
 const ATOM_HEADERS = { "Content-Type": "application/atom+xml; charset=utf-8" };
 const HTML_HEADERS = { "Content-Type": "text/html; charset=utf-8" };
+const CHALLENGE_PAGE = "<html><head><title>Just a moment...</title></head><body>Checking your browser.</body></html>";
 
 function route(host: string, path: string, origin: string): { status: number; headers: Record<string, string>; body: string } {
   const ip = host.split(":")[0];
-  if (ip === "127.0.0.4") return { status: 503, headers: HTML_HEADERS, body: "down" };
+  if (ip === "127.0.0.5") return { status: 503, headers: HTML_HEADERS, body: CHALLENGE_PAGE };
   if (ip === "127.0.0.2" && path === "/collections/all.atom") {
     return { status: 200, headers: ATOM_HEADERS, body: atomFeed(origin, [[FRESH_COFFEES[0], 2], [FRESH_COFFEES[1], 4]]) };
   }
@@ -61,6 +67,8 @@ function route(host: string, path: string, origin: string): { status: number; he
   return { status: 404, headers: HTML_HEADERS, body: "not found" };
 }
 
+const DEAD_SITE = "http://127.0.0.4:2";
+
 export async function startMockSites(): Promise<MockSites> {
   const server = http.createServer((req, res) => {
     const host = req.headers.host ?? "";
@@ -69,7 +77,7 @@ export async function startMockSites(): Promise<MockSites> {
     res.writeHead(status, headers);
     res.end(req.method === "HEAD" ? undefined : body);
   });
-  // 0.0.0.0 so 127.0.0.2-4 reach it; each address is a separate "site".
+  // 0.0.0.0 so 127.0.0.2-5 reach it; each address is a separate "site".
   await new Promise<void>((resolve) => server.listen(0, "0.0.0.0", resolve));
   const port = (server.address() as AddressInfo).port;
   const site = (ip: string) => `http://${ip}:${port}`;
@@ -82,7 +90,8 @@ export async function startMockSites(): Promise<MockSites> {
       feed: `${site("127.0.0.3")}/collections/coffee.atom`,
       replacementFeed: `${site("127.0.0.3")}/collections/all.atom`,
     },
-    dead: { name: "Dead Roaster", website: site("127.0.0.4"), feed: `${site("127.0.0.4")}/collections/all.atom` },
+    dead: { name: "Dead Roaster", website: DEAD_SITE, feed: `${DEAD_SITE}/collections/all.atom` },
+    blocked: { name: "Blocked Roaster", website: site("127.0.0.5"), feed: `${site("127.0.0.5")}/collections/all.atom` },
     close: () => new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve()))),
   };
 }

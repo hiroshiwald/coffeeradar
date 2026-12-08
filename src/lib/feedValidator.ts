@@ -1,4 +1,5 @@
 import { parseFeed } from "./feedParser";
+import { CoffeeEntry } from "./types";
 import { isMerchandise } from "./heuristics";
 import { FEED_TIMEOUT_MS } from "./constants";
 import { logger } from "./logger";
@@ -54,6 +55,20 @@ export async function fetchBody(url: string): Promise<FetchedBody | null> {
   }
 }
 
+// True when the body starts like an RSS, Atom or RDF feed, so a web page at a
+// feed address (a closed store's password page, for example) is not read as an
+// empty feed.
+export function looksLikeFeed(body: string): boolean {
+  const sample = body.trimStart().slice(0, 5000).toLowerCase();
+  return sample.includes("<rss") || sample.includes("<feed") || sample.includes("<rdf");
+}
+
+// An entry the site would show as a coffee: not merchandise by the feed's own
+// tags, nor by its title.
+export function isCoffeeEntry(entry: CoffeeEntry): boolean {
+  return !entry.isMerch && !isMerchandise(entry.coffee, "", []);
+}
+
 /**
  * Deeply validate a feed URL: confirm it returns a parseable feed with at
  * least one non-merch coffee entry. The repair runner uses it to decide whether
@@ -73,17 +88,14 @@ export async function validateFeedUrl(url: string): Promise<FeedValidationResult
   const body = res.body.trim();
   if (!body) return { ...base, ok: false, reason: "empty_body", status: res.status };
 
-  const sample = body.slice(0, 5000).toLowerCase();
-  if (!sample.includes("<rss") && !sample.includes("<feed") && !sample.includes("<rdf")) {
-    return { ...base, ok: false, reason: "not_feed", status: res.status };
-  }
+  if (!looksLikeFeed(body)) return { ...base, ok: false, reason: "not_feed", status: res.status };
 
   const entries = parseFeed(body, "validator", url);
   if (entries.length === 0) {
     return { ...base, ok: false, reason: "no_entries", status: res.status };
   }
 
-  const coffeeEntries = entries.filter((e) => !e.isMerch && !isMerchandise(e.coffee, "", []));
+  const coffeeEntries = entries.filter(isCoffeeEntry);
   const looksLikeCoffee = coffeeEntries.length > 0;
 
   if (!looksLikeCoffee) {

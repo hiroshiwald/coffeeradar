@@ -5,7 +5,7 @@ import { FRESH_COFFEES, MOVED_COFFEE } from "./mockSites";
 import { OWNER } from "./setup";
 import {
   appUrl, basicAuth, chromium, db, failureCount, getJson, runCron, runTriage,
-  sessionCookie, sites, sourceByName, useOnlyMockSources,
+  sessionCookie, setDatabaseOutage, sites, sourceByName, useOnlyMockSources,
 } from "./helpers";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -68,7 +68,7 @@ describe("owner area guard (src/middleware.ts)", () => {
     expect((await getJson("/api/admin/sources", basicAuth(OWNER.username, "wrong"))).status).toBe(401);
     const ok = await getJson("/api/admin/sources", basicAuth());
     expect(ok.status).toBe(200);
-    expect(ok.body.sources.map((s: { name: string }) => s.name).sort()).toEqual(["Dead Roaster", "Fresh Roaster", "Moved Roaster"]);
+    expect(ok.body.sources.map((s: { name: string }) => s.name).sort()).toEqual(["Blocked Roaster", "Dead Roaster", "Fresh Roaster", "Moved Roaster"]);
   });
 
   it("does not let an anonymous caller add a site user", async () => {
@@ -140,9 +140,10 @@ describe("visitor login", () => {
 describe("refresh, retention and the 30-day display window", () => {
   it("stores the working feed's coffees and records why the others failed", async () => {
     const summary = await runCron();
-    expect(summary).toMatchObject({ ok: true, inserted: 2, healthy: 1, failed: 2, total: 3 });
+    expect(summary).toMatchObject({ ok: true, inserted: 2, healthy: 1, failed: 3, total: 4 });
     expect(await failureCount(sites.moved.feed)).toEqual({ reason: "http_404", count: 1 });
-    expect(await failureCount(sites.dead.feed)).toEqual({ reason: "http_503", count: 1 });
+    expect(await failureCount(sites.dead.feed)).toEqual({ reason: "network", count: 1 });
+    expect(await failureCount(sites.blocked.feed)).toEqual({ reason: "http_503", count: 1 });
   });
 
   it("keeps the 45-day-old coffee in the database but does not show it", async () => {
@@ -169,13 +170,14 @@ describe("owner page: failure reasons, Run Cron and Rescan", () => {
   it("shows why a feed fails", async () => {
     const page = await ownerPage();
     await page.getByText("HTTP 404, 1 run").waitFor();
+    await page.getByText("Network error, 1 run").waitFor();
     await page.getByText("HTTP 503, 1 run").waitFor();
   });
 
   it("runs a refresh from the Run Cron button", async () => {
     const page = await ownerPage();
     await page.getByRole("button", { name: "Run Cron" }).click();
-    await page.getByText(/Cron done: \d+ coffees inserted, 1\/3 feeds healthy\./).waitFor();
+    await page.getByText(/Cron done: \d+ coffees inserted, 1\/4 feeds healthy\./).waitFor();
     expect((await failureCount(sites.moved.feed))?.count).toBe(2);
   });
 
@@ -202,7 +204,7 @@ describe("owner page: failure reasons, Run Cron and Rescan", () => {
     await page.getByText("Rescan failed: the server did not return a valid response.").waitFor();
     await rescan.waitFor();
     await expect.poll(() => rescan.isEnabled(), { timeout: 10_000 }).toBe(true);
-    expect((await getJson("/api/admin/sources", basicAuth())).body.sources).toHaveLength(3);
+    expect((await getJson("/api/admin/sources", basicAuth())).body.sources).toHaveLength(4);
   });
 
   it("suggests fixes from Rescan without changing the feed list", async () => {
@@ -210,9 +212,26 @@ describe("owner page: failure reasons, Run Cron and Rescan", () => {
     // The Rescan button is shown under the Failed filter only.
     await page.getByRole("button", { name: /^Failed \(/ }).click();
     await page.getByRole("button", { name: "Rescan failed feeds" }).click();
-    await page.getByText("Checked 2 of 2 failed feeds: 1 have a replacement to approve, 1 look dead.").waitFor();
+    await page.getByText("Checked 3 of 3 failed feeds: 1 have a replacement to approve, 1 look dead, 1 need manual review.").waitFor();
     await cardFor(page, "Recommend add: discovered working feed").waitFor();
-    await cardFor(page, "Recommend deletion: site appears dead").waitFor();
+    await cardFor(page, "Recommend deletion: site appears dead").getByText("The site's server refused the connection.").waitFor();
+    // Bot protection (503 and a challenge page) is not evidence of a dead site.
+    await cardFor(page, "Manual review needed").getByText(/HTTP 503\). It may be down for a while, or it may block automated checks\./).waitFor();
+    expect(await cardFor(page, "Recommend deletion: site appears dead").count()).toBe(1);
+    // The owner can open the suggested feed and the site before approving.
+    const feedLink = cardFor(page, "Recommend add: discovered working feed").getByRole("link", { name: sites.moved.replacementFeed });
+    expect(await feedLink.getAttribute("href")).toBe(sites.moved.replacementFeed);
+    expect(await feedLink.getAttribute("target")).toBe("_blank");
+    expect(await feedLink.getAttribute("rel")).toBe("noopener noreferrer");
+    const siteLink = cardFor(page, "Recommend deletion: site appears dead").getByRole("link", { name: sites.dead.website });
+    expect(await siteLink.getAttribute("href")).toBe(sites.dead.website);
+    // Preview lists the newest coffees in the suggested feed, then hides them again.
+    const addCard = cardFor(page, "Recommend add: discovered working feed");
+    await addCard.getByRole("button", { name: "Preview" }).click();
+    await addCard.getByText("Newest coffees in this feed (1 of 1):").waitFor();
+    await addCard.getByText(new RegExp(`^${MOVED_COFFEE} · .+ · \\$22\\.00$`)).waitFor();
+    await addCard.getByRole("button", { name: "Hide preview" }).click();
+    expect(await addCard.getByText("Newest coffees in this feed (1 of 1):").count()).toBe(0);
     expect((await sourceByName(sites.moved.name))?.url).toBe(sites.moved.feed);
   });
 
@@ -248,7 +267,8 @@ describe("daily automatic repair (/api/cron/triage)", () => {
     const run = await runTriage();
     expect(run.outcomes).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: sites.moved.name, action: "auto_replaced", newUrl: sites.moved.replacementFeed }),
-      expect.objectContaining({ name: sites.dead.name, action: "site_dead" }),
+      expect.objectContaining({ name: sites.dead.name, action: "site_dead", siteCheck: "connection_refused" }),
+      expect.objectContaining({ name: sites.blocked.name, action: "manual_review", siteCheck: "http_503" }),
     ]));
     expect((await sourceByName(sites.moved.name))?.url).toBe(sites.moved.replacementFeed);
     const page = await ownerPage();
@@ -276,13 +296,16 @@ describe("daily automatic repair (/api/cron/triage)", () => {
     expect(await visibleCoffeeNames()).toContain(MOVED_COFFEE);
   });
 
-  it("turns off a dead site after its seventh failed run", async () => {
+  it("turns off a dead site after its seventh failed run, but not a site behind bot protection", async () => {
     while (((await failureCount(sites.dead.feed))?.count ?? 0) < 7) await runCron();
     const run = await runTriage();
     expect(run.outcomes).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: sites.dead.name, action: "auto_disabled" }),
+      expect.objectContaining({ name: sites.blocked.name, action: "manual_review" }),
     ]));
     expect((await sourceByName(sites.dead.name))?.enabled).toBe(false);
+    expect(await failureCount(sites.blocked.feed)).toEqual({ reason: "http_503", count: 7 });
+    expect((await sourceByName(sites.blocked.name))?.enabled).toBe(true);
     const page = await ownerPage();
     await cardFor(page, "Turned off automatically").waitFor();
   });
@@ -296,7 +319,7 @@ describe("daily automatic repair (/api/cron/triage)", () => {
   });
 });
 
-// Last, because it writes to the feed list. The found feed is Fresh Roaster's
+// After the steps that read the feed list, because it writes to it. The found feed is Fresh Roaster's
 // own, so the add renames that row; the new name proves the write happened.
 describe("Quick Add by store URL", () => {
   it("finds a store's feed from its address", async () => {
@@ -308,5 +331,23 @@ describe("Quick Add by store URL", () => {
     await form.getByRole("button", { name: "Discover + Add" }).click();
     await page.getByText(`Discovered feed via common path: ${sites.fresh.feed}`).waitFor();
     expect((await sourceByName(name))?.url).toBe(sites.fresh.feed);
+  });
+});
+
+// Last, because it switches the database off. The session cookie needs no
+// database, so the home page renders and fails on its own database read.
+describe("database outage", () => {
+  it("shows a plain error page with a Try again button that recovers", async () => {
+    const page = await (await signedInContext()).newPage();
+    await setDatabaseOutage(true);
+    try {
+      await page.goto(appUrl);
+      await page.getByText("This page could not load.").waitFor();
+      await page.getByText("Try again in a few minutes.").waitFor();
+    } finally {
+      await setDatabaseOutage(false);
+    }
+    await page.getByRole("button", { name: "Try again" }).click();
+    await page.getByPlaceholder("Search coffees, roasters, notes...").waitFor();
   });
 });

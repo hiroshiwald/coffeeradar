@@ -1,5 +1,5 @@
 // Starts everything the end-to-end tests run against, and stops it after:
-// a local libSQL HTTP server on a fresh SQLite file, three mock roaster sites,
+// a local libSQL HTTP server on a fresh SQLite file, mock roaster sites,
 // and the production build (`next start`). Run `npm run build` first.
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, openSync } from "node:fs";

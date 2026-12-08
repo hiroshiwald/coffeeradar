@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { describeFailure, describeRepairRun } from "../feedFilters";
+import { describeFailure, describeRepairRun, describeSiteCheck } from "../feedFilters";
 import type { RepairOutcome } from "../types";
 
 describe("describeFailure", () => {
@@ -43,5 +43,29 @@ describe("describeRepairRun", () => {
     expect(describeRepairRun({ total: 3, outcomes, notYetChecked: 0 })).toBe(
       "Checked 1 of 3 failed feeds: 1 look dead. The rest were checked on an earlier run. Click again to recheck them.",
     );
+  });
+});
+
+describe("describeSiteCheck", () => {
+  it("names a known reason in plain words", () => {
+    expect(describeSiteCheck("timeout")).toBe("The site did not answer within 5 seconds. It may be slow, or it may block automated checks.");
+    expect(describeSiteCheck("dns_not_found")).toBe("The site's domain name does not exist.");
+  });
+
+  it("says that any other HTTP error may be a block, not a dead site", () => {
+    expect(describeSiteCheck("http_503")).toBe("The site answered with an error (HTTP 503). It may be down for a while, or it may block automated checks.");
+  });
+
+  it("uses the own text of a dead status before the general HTTP text", () => {
+    expect(describeSiteCheck("http_404")).toBe("The home page is missing (HTTP 404).");
+    expect(describeSiteCheck("http_401")).toBe("The home page asks for a password (HTTP 401). The store may be closed to the public.");
+  });
+
+  it("shows an unknown reason as it is", () => {
+    expect(describeSiteCheck("something_new")).toBe("something_new");
+  });
+
+  it("says when no reason was recorded", () => {
+    expect(describeSiteCheck(null)).toBe("The reason was not recorded.");
   });
 });

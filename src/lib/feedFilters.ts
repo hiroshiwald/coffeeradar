@@ -1,4 +1,5 @@
 import { FeedFailure, FeedSource, FilterMode, RepairOutcome } from "./types";
+import { FEED_TIMEOUT_MS } from "./constants";
 
 const FAILURE_LABELS: Record<string, string> = {
   timeout: "Timed out",
@@ -12,6 +13,31 @@ export function describeFailure(failure: FeedFailure): string {
   const label = FAILURE_LABELS[failure.reason] ?? failure.reason.replace(/^http_/, "HTTP ");
   const runs = failure.count === 1 ? "1 run" : `${failure.count} runs in a row`;
   return `${label}, ${runs}`;
+}
+
+const SITE_CHECK_TEXT: Record<string, string> = {
+  ok: "The home page loads, but no working feed was found.",
+  dns_not_found: "The site's domain name does not exist.",
+  connection_refused: "The site's server refused the connection.",
+  http_404: "The home page is missing (HTTP 404).",
+  http_410: "The home page is gone (HTTP 410).",
+  timeout: `The site did not answer within ${FEED_TIMEOUT_MS / 1000} seconds. It may be slow, or it may block automated checks.`,
+  network_error: "The connection failed, for example on a security certificate. The site may still work in a browser.",
+  redirected_offsite: "The home page sends visitors to a different domain. The roaster may have moved or closed.",
+  redirect_target_failed: "The home page redirects to an address that does not answer. The roaster may have moved or closed.",
+  http_401: "The home page asks for a password (HTTP 401). The store may be closed to the public.",
+  bad_url: "The feed's address is not a valid web address.",
+};
+
+// Owner-facing text for what the home-page check found, for example "timeout".
+export function describeSiteCheck(siteCheck: string | null): string {
+  if (siteCheck === null) return "The reason was not recorded.";
+  const text = SITE_CHECK_TEXT[siteCheck];
+  if (text) return text;
+  if (siteCheck.startsWith("http_")) {
+    return `The site answered with an error (HTTP ${siteCheck.slice(5)}). It may be down for a while, or it may block automated checks.`;
+  }
+  return siteCheck;
 }
 
 const REPAIR_LABELS: Array<[RepairOutcome["action"], string]> = [

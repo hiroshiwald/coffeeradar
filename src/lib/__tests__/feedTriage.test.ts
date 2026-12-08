@@ -101,37 +101,134 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("triageFailedFeed — step 1 (site alive check)", () => {
-  it("recommends deletion when fetch to root throws (DNS error)", async () => {
-    const { fn } = makeFetch({}); // empty routes → all fetches throw
+// What Node's fetch throws: a TypeError whose cause carries the system code.
+function fetchError(code: string): () => never {
+  return () => {
+    throw new TypeError("fetch failed", { cause: Object.assign(new Error(code), { code }) });
+  };
+}
+
+function timeoutError(): never {
+  throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+}
+
+describe("triageFailedFeed — step 1 (site check)", () => {
+  it.each([
+    ["dns_not_found", fetchError("ENOTFOUND")],
+    ["connection_refused", fetchError("ECONNREFUSED")],
+  ])("recommends deletion when the root fetch fails with %s", async (siteCheck, fail) => {
+    const { fn } = makeFetch({ "https://ex.com": fail });
     globalThis.fetch = fn as unknown as typeof fetch;
 
     const r = await triageFailedFeed(src());
     expect(r.status).toBe("recommend_deletion");
+    expect(r.siteCheck).toBe(siteCheck);
     expect(r.diagnostics.siteAlive).toBe(false);
     expect(r.discoveredFeedUrl).toBeUndefined();
   });
 
-  it("recommends deletion when root returns 404", async () => {
+  it.each([404, 410])("recommends deletion when root returns %i", async (status) => {
     const { fn } = makeFetch({
-      "https://ex.com": { status: 404 },
+      "https://ex.com": { status },
     });
     globalThis.fetch = fn as unknown as typeof fetch;
 
     const r = await triageFailedFeed(src());
     expect(r.status).toBe("recommend_deletion");
-    expect(r.diagnostics.rootStatus).toBe(404);
+    expect(r.siteCheck).toBe(`http_${status}`);
+    expect(r.diagnostics.rootStatus).toBe(status);
   });
 
-  it("recommends deletion when root redirects to unrelated host", async () => {
+  it.each([
+    ["timeout", timeoutError],
+    ["network_error", fetchError("ECONNRESET")],
+    ["network_error", fetchError("CERT_HAS_EXPIRED")],
+  ])("asks for manual review, not deletion, when the root fetch fails with %s", async (siteCheck, fail) => {
+    const { fn, calls } = makeFetch({ "https://ex.com": fail });
+    globalThis.fetch = fn as unknown as typeof fetch;
+
+    const r = await triageFailedFeed(src());
+    expect(r.status).toBe("manual_review");
+    expect(r.siteCheck).toBe(siteCheck);
+    expect(calls).toHaveLength(1);
+  });
+
+  // Bot protection answers these to server IPs while the site works in a browser.
+  it.each([503, 500, 429, 451, 430])("asks for manual review, not deletion, when root returns %i", async (status) => {
+    const { fn, calls } = makeFetch({
+      "https://ex.com": { status, body: "<html><title>Just a moment...</title></html>" },
+    });
+    globalThis.fetch = fn as unknown as typeof fetch;
+
+    const r = await triageFailedFeed(src());
+    expect(r.status).toBe("manual_review");
+    expect(r.siteCheck).toBe(`http_${status}`);
+    expect(r.diagnostics.siteAlive).toBe(false);
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each([401, 403])("still probes for a feed when root returns %i", async (status) => {
+    const { fn } = makeFetch({
+      "https://ex.com": { status },
+      "https://ex.com/collections/all.atom": {
+        GET: { status: 200, body: COFFEE_ATOM, headers: { "content-type": "application/atom+xml" } },
+        HEAD: { status: 200, headers: { "content-type": "application/atom+xml" } },
+      },
+    });
+    globalThis.fetch = fn as unknown as typeof fetch;
+
+    const r = await triageFailedFeed(src());
+    expect(r.status).toBe("recommend_add");
+    expect(r.discoveredFeedUrl).toBe("https://ex.com/collections/all.atom");
+    expect(r.siteCheck).toBe(`http_${status}`);
+  });
+
+  it("keeps the 401 reason when the probe finds no feed", async () => {
+    const { fn } = makeFetch({ "https://ex.com": { status: 401 } });
+    globalThis.fetch = fn as unknown as typeof fetch;
+
+    const r = await triageFailedFeed(src());
+    expect(r.status).toBe("manual_review");
+    expect(r.siteCheck).toBe("http_401");
+  });
+
+  // The followed fetch fails on the redirect target; the home page itself answers.
+  it.each([
+    ["redirect_target_failed", 301, "ENOTFOUND"],
+    ["redirect_target_failed", 302, "ECONNREFUSED"],
+    ["network_error", 200, "ECONNREFUSED"],
+  ])("asks for manual review (%s) when the home page answers %i without following redirects", async (siteCheck, status, code) => {
+    globalThis.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.redirect !== "manual") fetchError(code)();
+      return { ok: false, status, url: "https://ex.com", headers: { get: () => "https://moved.example/" }, text: async () => "" };
+    }) as unknown as typeof fetch;
+
+    const r = await triageFailedFeed(src());
+    expect(r.status).toBe("manual_review");
+    expect(r.siteCheck).toBe(siteCheck);
+  });
+
+  it("asks for manual review, not deletion, when root redirects to another domain", async () => {
     const { fn } = makeFetch({
       "https://ex.com": { status: 200, body: "<html></html>", finalUrl: "https://parked.com/" },
     });
     globalThis.fetch = fn as unknown as typeof fetch;
 
     const r = await triageFailedFeed(src());
-    expect(r.status).toBe("recommend_deletion");
+    expect(r.status).toBe("manual_review");
+    expect(r.siteCheck).toBe("redirected_offsite");
     expect(r.diagnostics.rootFinalHost).toBe("parked.com");
+  });
+
+  it("does not count a 404 on another domain as dead", async () => {
+    const { fn } = makeFetch({
+      "https://ex.com": { status: 404, finalUrl: "https://newname.com/" },
+    });
+    globalThis.fetch = fn as unknown as typeof fetch;
+
+    const r = await triageFailedFeed(src());
+    expect(r.status).toBe("manual_review");
+    expect(r.siteCheck).toBe("redirected_offsite");
   });
 
   it("treats www redirect as same domain (still alive)", async () => {
@@ -147,17 +244,8 @@ describe("triageFailedFeed — step 1 (site alive check)", () => {
 
     const r = await triageFailedFeed(src());
     expect(r.status).toBe("manual_review");
+    expect(r.siteCheck).toBe("ok");
     expect(r.diagnostics.siteAlive).toBe(true);
-  });
-
-  it("recommends deletion on persistent 5xx", async () => {
-    const { fn } = makeFetch({
-      "https://ex.com": { status: 503 },
-    });
-    globalThis.fetch = fn as unknown as typeof fetch;
-
-    const r = await triageFailedFeed(src());
-    expect(r.status).toBe("recommend_deletion");
   });
 });
 
