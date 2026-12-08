@@ -11,6 +11,12 @@ vi.mock("../db", () => ({
     return { feedResults: 2, duplicateCoffees: 3 };
   }),
 }));
+vi.mock("../availability", () => ({
+  runAvailabilityChecks: vi.fn(async () => {
+    calls.push("runAvailabilityChecks");
+    return { checked: 7, unavailable: 2 };
+  }),
+}));
 vi.mock("../feedFetcher", () => ({
   fetchAllFeeds: vi.fn(async () => {
     calls.push("fetchAllFeeds");
@@ -19,22 +25,29 @@ vi.mock("../feedFetcher", () => ({
 }));
 
 import { runRefresh } from "../refresh";
+import { runAvailabilityChecks } from "../availability";
 
 describe("runRefresh", () => {
   beforeEach(() => { calls.length = 0; });
 
-  it("fetches, stores, then cleans, in that order", async () => {
+  it("fetches, stores, cleans, then checks product pages, in that order", async () => {
     await runRefresh();
     expect(calls).toEqual([
       "ensureDbInit", "fetchAllFeeds", "upsertCoffees", "saveFeedHealth", "saveFeedResults", "cleanOldData",
+      "runAvailabilityChecks",
     ]);
+  });
+
+  it("gives the checks a deadline 40 seconds after the refresh started", async () => {
+    await runRefresh(() => 1_000);
+    expect(vi.mocked(runAvailabilityChecks).mock.calls.at(-1)?.[1]).toBe(41_000);
   });
 
   it("returns the summary the cron route and the owner button display", async () => {
     const summary = await runRefresh();
     expect(summary).toMatchObject({
       ok: true, inserted: 2, healthy: 4, failed: 1, total: 5,
-      cleanedFeedResults: 2, cleanedDuplicateCoffees: 3,
+      cleanedFeedResults: 2, cleanedDuplicateCoffees: 3, checked: 7, unavailable: 2,
     });
   });
 });

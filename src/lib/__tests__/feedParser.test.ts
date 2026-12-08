@@ -269,3 +269,23 @@ describe("relative links resolve on the roaster's domain", () => {
     expect(a.id).not.toBe(b.id);
   });
 });
+
+describe("retired Shopify products", () => {
+  const entry = (title: string, tags: string[]) => `<entry>
+    <title>${title}</title>
+    <link rel="alternate" type="text/html" href="https://ilse.example/products/${title.toLowerCase().replace(/\s/g, "-")}"/>
+    <published>2026-12-08T13:51:59-05:00</published>
+    ${tags.map((t) => `<s:tag>${t}</s:tag>`).join("")}
+  </entry>`;
+  const feed = (...entries: string[]) =>
+    `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom" xmlns:s="http://jadedpixel.com/-/spec/shopify">${entries.join("")}</feed>`;
+
+  it("drops an entry tagged archived and keeps the others", () => {
+    const entries = parseAtomFeed(feed(entry("Kenya Kivanga AA", ["archived"]), entry("Honduras Jesus Galeas", ["Washed"])), "ILSE Coffee", "https://ilse.example");
+    expect(entries.map((e) => e.coffee)).toEqual(["Honduras Jesus Galeas"]);
+  });
+
+  it("gives no entries for a feed of only retired products", () => {
+    expect(parseAtomFeed(feed(entry("Kenya Kivanga AA", ["Sold Out"])), "ILSE Coffee", "https://ilse.example")).toEqual([]);
+  });
+});

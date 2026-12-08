@@ -16,7 +16,9 @@ export function useOwnerCron({ fetchSources, setStatusMessage }: UseOwnerCronPar
       const res = await fetch("/api/admin/refresh", { method: "POST" });
       const data = await res.json();
       if (res.ok) {
-        setStatusMessage(`Cron done: ${data.inserted} coffees inserted, ${data.healthy}/${data.total} feeds healthy.`);
+        setStatusMessage(
+          `Cron done: ${data.inserted} coffees inserted, ${data.unavailable} of ${data.checked} checked not for sale, ${data.healthy}/${data.total} feeds healthy.`,
+        );
         // Intentional detach: refresh sources in background so cron button re-enables immediately
         fetchSources().catch(err => console.error("Post-cron source refresh failed:", err));
       } else {

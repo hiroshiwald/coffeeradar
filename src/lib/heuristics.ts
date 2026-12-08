@@ -6,7 +6,12 @@ import {
   TEXTURE_NOTE_WORDS,
   MERCH_KEYWORDS,
   MERCH_PRODUCT_TYPES,
+  RETIRED_TAGS,
 } from "./heuristicsData";
+
+export function hasRetiredTag(tags: readonly string[]): boolean {
+  return tags.some((t) => RETIRED_TAGS.has(t.trim().toLowerCase()));
+}
 
 export function isMerchandise(title: string, productType: string, tags: string[]): boolean {
   const lower = `${title} ${productType} ${tags.join(" ")}`.toLowerCase();

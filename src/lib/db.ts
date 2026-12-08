@@ -1,5 +1,5 @@
 import { createClient, type Client } from "@libsql/client/web";
-import { CoffeeEntry, FeedFailure, FeedSource, SiteUser } from "./types";
+import { AvailabilityResult, CoffeeEntry, FeedFailure, FeedSource, SiteUser } from "./types";
 import seedSources from "../../data/sources.json";
 import { RELEASE_WINDOW_DAYS } from "./constants";
 
@@ -86,13 +86,16 @@ async function createSchema(db: Client): Promise<void> {
 
 // Columns added after their table first shipped: feed_results got conditional-
 // fetch metadata, then why the last fetch failed and how many runs in a row;
-// feed_suggestions got what the home-page check found.
+// feed_suggestions got what the home-page check found; coffees got when the
+// store stopped selling the coffee and when that was last checked.
 const ADDED_COLUMNS: Array<[table: string, column: string]> = [
   ["feed_results", "last_modified TEXT"],
   ["feed_results", "etag TEXT"],
   ["feed_results", "fail_reason TEXT"],
   ["feed_results", "fail_count INTEGER NOT NULL DEFAULT 0"],
   ["feed_suggestions", "site_check TEXT"],
+  ["coffees", "unavailable_at TEXT"],
+  ["coffees", "availability_checked_at TEXT"],
 ];
 
 // "Site appears dead" cards from before site_check was stored counted any 5xx,
@@ -256,19 +259,61 @@ export async function upsertCoffees(entries: CoffeeEntry[]): Promise<void> {
   );
 }
 
-// Coffees are kept forever; the site shows only those released in the window.
-// `date` holds the feed's ISO publish date. The LIKE guard keeps out rows from
-// older parser versions whose dates are not ISO: compared as text, a date such
-// as "Mon, 01 Dec 2025" sorts above every ISO date and would always show.
-// The cutoff uses the stored format ("2026-11-07T19:42:11.000Z"). datetime()
-// returns "2026-11-07 19:42:11", and "T" sorts above " ", so every row from the
-// cutoff day would pass whatever its time.
+// Coffees released in the window. `date` holds the feed's ISO publish date.
+// The LIKE guard keeps out rows from older parser versions whose dates are not
+// ISO: compared as text, a date such as "Mon, 01 Dec 2025" sorts above every
+// ISO date and would always show. The cutoff uses the stored format
+// ("2026-11-07T19:42:11.000Z"). datetime() returns "2026-11-07 19:42:11", and
+// "T" sorts above " ", so every row from the cutoff day would pass whatever
+// its time.
+const IN_WINDOW_SQL = `date LIKE '20__-%'
+      AND date >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${RELEASE_WINDOW_DAYS} days')`;
+
+// Coffees are kept forever; the site shows those released in the window that
+// the store has not been seen to stop selling.
 export const RECENT_COFFEES_SQL = `
     SELECT * FROM coffees
-    WHERE date LIKE '20__-%'
-      AND date >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${RELEASE_WINDOW_DAYS} days')
+    WHERE ${IN_WINDOW_SQL}
+      AND unavailable_at IS NULL
     ORDER BY date DESC
   `;
+
+// Coffees in the window, hidden ones included so a restock shows again, in the
+// order to check them: never checked first, then the longest unchecked.
+// Merchandise is not checked.
+const COFFEES_TO_CHECK_SQL = `
+    SELECT id, link FROM coffees
+    WHERE ${IN_WINDOW_SQL}
+      AND is_merch = 0
+      AND link LIKE 'http%'
+    ORDER BY availability_checked_at IS NOT NULL, availability_checked_at
+  `;
+
+export async function listCoffeesToCheck(): Promise<Array<{ id: string; link: string }>> {
+  const db = getClient();
+  if (!db) return [];
+  const result = await db.execute(COFFEES_TO_CHECK_SQL);
+  return result.rows.map((row) => ({ id: String(row.id), link: String(row.link) }));
+}
+
+// unavailable_at keeps the first time the coffee was seen not for sale.
+// "unknown" only records that a check ran.
+const SAVE_AVAILABILITY_SQL = `
+    UPDATE coffees SET
+      availability_checked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+      unavailable_at = CASE ?
+        WHEN 'unavailable' THEN COALESCE(unavailable_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        WHEN 'available' THEN NULL
+        ELSE unavailable_at
+      END
+    WHERE id = ?
+  `;
+
+export async function saveAvailability(results: AvailabilityResult[]): Promise<void> {
+  const db = getClient();
+  if (!db) return;
+  await chunkedBatchInsert(db, SAVE_AVAILABILITY_SQL, results, (r) => [r.availability, r.id]);
+}
 
 export async function getCoffees(): Promise<CoffeeEntry[]> {
   const db = getClient();

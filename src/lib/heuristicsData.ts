@@ -124,3 +124,10 @@ export const MERCH_PRODUCT_TYPES: readonly string[] = [
   "apparel", "clothing", "accessories", "merchandise", "merch",
   "gift", "equipment", "gear", "drinkware", "brewing",
 ];
+
+// Shopify tags a roaster puts on a product it no longer sells, matched whole and
+// ignoring case. ILSE Coffee tags its coffee archive "archived", and its store
+// still reports those products as available.
+export const RETIRED_TAGS: ReadonlySet<string> = new Set([
+  "archived", "archive", "sold out", "sold-out", "soldout", "discontinued",
+]);

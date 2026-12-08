@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { detectType, detectProcess, extractNotes, extractPrice, isMerchandise } from "../heuristics";
+import { detectType, detectProcess, extractNotes, extractPrice, hasRetiredTag, isMerchandise } from "../heuristics";
 
 describe("detectType", () => {
   it("detects blend", () => {
@@ -206,5 +206,15 @@ describe("isMerchandise", () => {
   it("does not flag coffee as merch", () => {
     expect(isMerchandise("Ethiopia Yirgacheffe", "coffee", ["single-origin"])).toBe(false);
     expect(isMerchandise("Morning Blend", "", [])).toBe(false);
+  });
+});
+
+describe("hasRetiredTag", () => {
+  it.each([["archived"], ["Sold Out"], [" soldout "], ["Discontinued"]])("is true for %s", (tag) => {
+    expect(hasRetiredTag(["Washed", tag])).toBe(true);
+  });
+
+  it("is false for tags that only contain a retired word", () => {
+    expect(hasRetiredTag(["archive-blend", "sold out soon", "Washed"])).toBe(false);
   });
 });
