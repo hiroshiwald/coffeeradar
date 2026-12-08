@@ -5,7 +5,11 @@ import {
   NOTE_WORDS,
   TEXTURE_NOTE_WORDS,
   MERCH_KEYWORDS,
+  COFFEE_NAME_MERCH_KEYWORDS,
+  MERCH_TAG_WORDS,
   MERCH_PRODUCT_TYPES,
+  MERCH_TYPE_ITEMS,
+  COFFEE_TYPE_WORDS,
   RETIRED_TAGS,
 } from "./heuristicsData";
 
@@ -13,19 +17,27 @@ export function hasRetiredTag(tags: readonly string[]): boolean {
   return tags.some((t) => RETIRED_TAGS.has(t.trim().toLowerCase()));
 }
 
-export function isMerchandise(title: string, productType: string, tags: string[]): boolean {
-  const lower = `${title} ${productType} ${tags.join(" ")}`.toLowerCase();
+// Matches any of the words as a whole word, ignoring case, with an optional
+// plural "s" or "es".
+function wholeWords(words: readonly string[]): RegExp {
+  const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${escaped.join("|")})(?:s|es)?(?![\\p{L}\\p{N}])`, "iu");
+}
 
-  for (const pt of MERCH_PRODUCT_TYPES) {
-    if (lower.includes(pt)) return true;
-  }
+const MERCH_WORD = wholeWords(MERCH_KEYWORDS);
+const COFFEE_NAME_MERCH_WORD = wholeWords(COFFEE_NAME_MERCH_KEYWORDS);
+const MERCH_TAG = wholeWords(MERCH_TAG_WORDS);
+const MERCH_CATEGORY = wholeWords(MERCH_PRODUCT_TYPES);
+const MERCH_ITEM_TYPE = wholeWords(MERCH_TYPE_ITEMS);
+const COFFEE_TYPE = wholeWords(COFFEE_TYPE_WORDS);
 
-  const titleLower = title.toLowerCase();
-  for (const kw of MERCH_KEYWORDS) {
-    if (titleLower.includes(kw)) return true;
-  }
-
-  return false;
+// The product type decides first, then tags, then title words.
+export function isMerchandise(title: string, productType: string, tags: readonly string[]): boolean {
+  if (MERCH_CATEGORY.test(`${title} ${productType}`)) return true;
+  if (MERCH_ITEM_TYPE.test(productType)) return true;
+  if (COFFEE_TYPE.test(productType)) return MERCH_WORD.test(title);
+  if (MERCH_TAG.test(tags.join(" "))) return true;
+  return MERCH_WORD.test(title) || COFFEE_NAME_MERCH_WORD.test(title);
 }
 
 export function detectType(text: string): "Single Origin" | "Blend" | "Unknown" {

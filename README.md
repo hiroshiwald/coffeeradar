@@ -222,7 +222,7 @@ Current suites in `src/lib/__tests__/`:
 - `coffeeFilters.test.ts` — Client-side filtering logic
 - `formatters.test.ts` — Date and text formatting utilities, including the Preview line
 - `noteColors.test.ts` — Tasting note color mapping
-- `heuristics.test.ts` — Coffee type and process heuristics
+- `heuristics.test.ts` — Coffee type, process and merchandise heuristics
 - `heuristicsHelpers.test.ts` — Tokenization, noise filtering, and case normalization
 - `db.test.ts` — `chunkedBatchInsert` helper, and `DEDUPE_COFFEES_SQL` against an in-memory SQLite
 - `sourceStore.test.ts` — Source list reads and writes; the database is set up before the first read
@@ -330,7 +330,7 @@ This cleanup is run during cron refresh and manual refresh flows.
 - `src/lib/availability.ts` — Product page checks that hide coffees the store no longer sells.
 - `src/lib/feedParserHelpers.ts` — Pure helpers for image, price, and text extraction.
 - `src/lib/feedDiscovery.ts` — Store URL to feed URL discovery (logs failures via `logger`).
-- `src/lib/heuristics.ts` — Coffee type, process, and tasting note logic.
+- `src/lib/heuristics.ts` — Coffee type, process, tasting note and merchandise logic. A product is merch by whole words: a merch category in its title or product type, a merch item in its product type, a merch category in a tag, or a merch word in its title. When the product type names coffee, only title words that never name a coffee count, so "Filter Roast" and "5lb Bag" stay coffees.
 - `src/lib/heuristicsData.ts` — Static vocabularies and regexes consumed by `heuristics.ts`.
 - `src/lib/logger.ts` — Tiny console wrapper, silent under Vitest.
 

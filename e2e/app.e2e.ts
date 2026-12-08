@@ -154,8 +154,7 @@ describe("refresh, retention and the 30-day display window", () => {
 
   it("stores the working feed's coffees and records why the others failed", async () => {
     const summary = await runCron();
-    // Three checked: the merch rule matches "pin" in "Pink Bourbon", and merch is not checked.
-    expect(summary).toMatchObject({ ok: true, inserted: 2, checked: 3, unavailable: 2, healthy: 1, failed: 3, total: 4 });
+    expect(summary).toMatchObject({ ok: true, inserted: 2, checked: 4, unavailable: 2, healthy: 1, failed: 3, total: 4 });
     expect(await failureCount(sites.moved.feed)).toEqual({ reason: "http_404", count: 1 });
     expect(await failureCount(sites.dead.feed)).toEqual({ reason: "network", count: 1 });
     expect(await failureCount(sites.blocked.feed)).toEqual({ reason: "http_503", count: 1 });
