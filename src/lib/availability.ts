@@ -72,48 +72,33 @@ export interface AvailabilitySummary {
   unavailable: number;
 }
 
-type CoffeeLink = { id: string; link: string };
-
-// Coffees grouped by store host. Each group keeps the check order, and groups
-// come in the order of their first coffee.
-export function groupByHost(coffees: CoffeeLink[]): CoffeeLink[][] {
-  const groups = new Map<string, CoffeeLink[]>();
-  for (const coffee of coffees) {
-    let host = coffee.link;
-    if (URL.canParse(coffee.link)) host = new URL(coffee.link).host;
-    const group = groups.get(host);
-    if (group === undefined) groups.set(host, [coffee]);
-    else group.push(coffee);
-  }
-  return [...groups.values()];
+function storeOf(link: string): string {
+  if (!URL.canParse(link)) return link;
+  return new URL(link).host;
 }
 
-// One store's coffees, one request at a time, so a burst cannot trip the
-// store's rate limit (see the 2026-05-12 revert in DEVLOG.md). Stops at the
-// deadline and at the first check with no answer: the store is down or is
-// limiting requests. Coffees not checked keep their place for the next run.
-async function checkStore(coffees: CoffeeLink[], now: () => number, deadline: number): Promise<AvailabilityResult[]> {
-  const results: AvailabilityResult[] = [];
-  for (const coffee of coffees) {
-    if (now() > deadline) break;
-    const availability = await checkAvailability(coffee.link);
-    results.push({ id: coffee.id, availability });
-    if (availability === "unknown") break;
-  }
-  return results;
-}
-
-// Checks coffees in COFFEES_TO_CHECK_SQL order, AVAILABILITY_CONCURRENCY stores
-// at a time, until the deadline. No check starts after it; one already running
-// ends within two FEED_TIMEOUT_MS (the JSON, then the page).
+// Checks coffees in COFFEES_TO_CHECK_SQL order, AVAILABILITY_CONCURRENCY at a
+// time, until the deadline. Each free worker takes the first coffee whose store
+// is not blocked. A store is blocked while its check runs, so it gets one
+// request at a time (see the 2026-05-12 revert in DEVLOG.md), and for the rest
+// of the run after a check with no answer: it is down or limiting requests.
+// A worker with nothing to take stops; the store it waited for has a worker.
+// No check starts after the deadline; one already running ends within two
+// FEED_TIMEOUT_MS (the JSON, then the page).
 export async function runAvailabilityChecks(now: () => number, deadline: number): Promise<AvailabilitySummary> {
-  const stores = groupByHost(await listCoffeesToCheck());
+  const waiting = await listCoffeesToCheck();
   const results: AvailabilityResult[] = [];
-  let next = 0;
+  const blocked = new Set<string>();
   async function worker(): Promise<void> {
-    while (next < stores.length && now() <= deadline) {
-      const store = stores[next++];
-      results.push(...(await checkStore(store, now, deadline)));
+    while (now() <= deadline) {
+      const index = waiting.findIndex((c) => !blocked.has(storeOf(c.link)));
+      if (index === -1) return;
+      const [coffee] = waiting.splice(index, 1);
+      const store = storeOf(coffee.link);
+      blocked.add(store);
+      const availability = await checkAvailability(coffee.link);
+      results.push({ id: coffee.id, availability });
+      if (availability !== "unknown") blocked.delete(store);
     }
   }
   await Promise.all(Array.from({ length: AVAILABILITY_CONCURRENCY }, () => worker()));

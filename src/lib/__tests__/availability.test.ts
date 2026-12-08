@@ -6,9 +6,10 @@ vi.mock("../db", () => ({
 }));
 
 import {
-  checkAvailability, groupByHost, judgePageStatus, judgeShopifyProduct, runAvailabilityChecks, shopifyProductJsonUrl,
+  checkAvailability, judgePageStatus, judgeShopifyProduct, runAvailabilityChecks, shopifyProductJsonUrl,
 } from "../availability";
 import { listCoffeesToCheck, saveAvailability } from "../db";
+import { AVAILABILITY_CONCURRENCY } from "../constants";
 
 // Answers by URL; a missing URL throws like a refused connection.
 function mockFetch(answers: Record<string, { status: number; body?: string }>) {
@@ -125,16 +126,6 @@ describe("checkAvailability", () => {
   });
 });
 
-describe("groupByHost", () => {
-  it("groups coffees by store and keeps the check order", () => {
-    const a1 = { id: "a1", link: "https://a.example/products/1" };
-    const b1 = { id: "b1", link: "https://b.example/products/1" };
-    const a2 = { id: "a2", link: "https://a.example/products/2" };
-    const bad = { id: "bad", link: "http://" };
-    expect(groupByHost([a1, b1, a2, bad])).toEqual([[a1, a2], [b1], [bad]]);
-  });
-});
-
 describe("runAvailabilityChecks", () => {
   it("sends one request at a time to each store", async () => {
     vi.mocked(listCoffeesToCheck).mockResolvedValue(
@@ -158,17 +149,33 @@ describe("runAvailabilityChecks", () => {
       { id: "a", link: "https://busy.example/products/a" },
       { id: "b", link: "https://busy.example/products/b" },
       { id: "c", link: "https://shop.example/products/c" },
+      { id: "d", link: "https://shop.example/products/d" },
     ]);
-    const fetchSpy = mockFetch({
-      "https://busy.example/products/a.js": { status: 429 },
-      "https://busy.example/products/b.js": { status: 200, body: product(false, []) },
-      "https://shop.example/products/c.js": { status: 200, body: product(false, []) },
+    // shop.example answers after busy.example's 429, so its second check
+    // starts after that store has stopped.
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith("https://busy.example")) return new Response("", { status: 429 });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return new Response(product(false, []), { status: 200 });
     });
-    expect(await runAvailabilityChecks(() => 0, 1000)).toEqual({ checked: 2, unavailable: 1 });
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+    expect(await runAvailabilityChecks(() => 0, 1000)).toEqual({ checked: 3, unavailable: 2 });
     expect(fetchSpy).not.toHaveBeenCalledWith("https://busy.example/products/b.js", expect.anything());
-    expect(vi.mocked(saveAvailability).mock.calls[0][0]).toEqual(
-      expect.arrayContaining([{ id: "a", availability: "unknown" }, { id: "c", availability: "unavailable" }]),
-    );
+  });
+
+  it("checks every store's new coffee before a store's older ones", async () => {
+    const stores = Array.from({ length: AVAILABILITY_CONCURRENCY + 1 }, (_, i) => `s${i}`);
+    const fresh = stores.map((s) => ({ id: `new-${s}`, link: `https://${s}.example/products/new` }));
+    const old = stores.slice(0, -1).map((s) => ({ id: `old-${s}`, link: `https://${s}.example/products/old` }));
+    vi.mocked(listCoffeesToCheck).mockResolvedValue([...fresh, ...old]);
+    const fetchSpy = vi.fn(async (_input: RequestInfo | URL) => {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      return new Response(product(true, []), { status: 200 });
+    });
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+    await runAvailabilityChecks(() => 0, 1000);
+    const firstUrls = fetchSpy.mock.calls.slice(0, fresh.length).map((call) => String(call[0]));
+    expect(firstUrls.every((url) => url.endsWith("/products/new.js"))).toBe(true);
   });
 
   it("checks every coffee, saves every result and counts the unavailable", async () => {
@@ -187,7 +194,7 @@ describe("runAvailabilityChecks", () => {
     );
   });
 
-  it("stops inside a store when the deadline passes", async () => {
+  it("starts no check when the deadline passes during a run", async () => {
     vi.mocked(listCoffeesToCheck).mockResolvedValue([
       { id: "a", link: "https://shop.example/products/a" },
       { id: "b", link: "https://shop.example/products/b" },
