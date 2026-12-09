@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   hasTurso: vi.fn(),
   listFeedSuggestions: vi.fn(),
   deleteFeedSuggestion: vi.fn(),
+  upsertFeedSuggestion: vi.fn(),
   previewFeed: vi.fn(),
   listMasterSources: vi.fn(),
   editMasterSource: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock("@/lib/db", () => ({
   hasTurso: mocks.hasTurso,
   listFeedSuggestions: mocks.listFeedSuggestions,
   deleteFeedSuggestion: mocks.deleteFeedSuggestion,
+  upsertFeedSuggestion: mocks.upsertFeedSuggestion,
 }));
 vi.mock("@/lib/sourceStore", () => ({
   listMasterSources: mocks.listMasterSources,
@@ -152,7 +154,7 @@ describe("POST /api/admin/sources edit", () => {
 
   beforeEach(() => {
     mocks.listMasterSources.mockResolvedValue([listing]);
-    mocks.editMasterSource.mockResolvedValue([]);
+    mocks.editMasterSource.mockImplementation(async (_oldUrl: string, edited: object) => [{ ...edited, enabled: false }]);
   });
 
   it("changes the listing in place and deletes the card about the old feed", async () => {
@@ -168,9 +170,34 @@ describe("POST /api/admin/sources edit", () => {
     expect(mocks.deleteFeedSuggestion).not.toHaveBeenCalled();
   });
 
-  it("uses the feed URL as the website when none is given", async () => {
-    await POST(post({ ...valid, website: undefined }));
+  it.each([undefined, ""])("uses the feed URL as the website when the website is %j", async (website) => {
+    const res = await POST(post({ ...valid, website }));
+    expect(res.status).toBe(200);
     expect(mocks.editMasterSource).toHaveBeenCalledWith(OLD, { name: "ILSE Coffee", url: NEW, website: NEW });
+  });
+
+  it("deletes a card that a removed listing left at the new URL", async () => {
+    mocks.listFeedSuggestions.mockResolvedValue([{ sourceUrl: NEW, suggestedFeedUrl: null, reason: "owner_kept" }]);
+    await POST(post(valid));
+    expect(mocks.deleteFeedSuggestion).toHaveBeenCalledWith(NEW);
+    expect(mocks.upsertFeedSuggestion).not.toHaveBeenCalled();
+  });
+
+  it("treats a move back to the original of an automatic replacement as an Undo, hands-off card first", async () => {
+    mocks.listFeedSuggestions.mockResolvedValue([{ sourceUrl: OLD, suggestedFeedUrl: NEW, reason: "auto_replaced" }]);
+    const res = await POST(post(valid));
+    expect(res.status).toBe(200);
+    expect(mocks.upsertFeedSuggestion).toHaveBeenCalledWith({ sourceUrl: NEW, preflightOk: false, reason: "owner_kept" });
+    expect(mocks.upsertFeedSuggestion.mock.invocationCallOrder[0]).toBeLessThan(mocks.editMasterSource.mock.invocationCallOrder[0]);
+    expect(mocks.deleteFeedSuggestion).not.toHaveBeenCalledWith(NEW);
+    expect(mocks.deleteFeedSuggestion).toHaveBeenCalledWith(OLD);
+  });
+
+  it("answers 404 when the listing is removed between the check and the write", async () => {
+    mocks.editMasterSource.mockResolvedValue([]);
+    const res = await POST(post(valid));
+    expect(res.status).toBe(404);
+    expect(mocks.deleteFeedSuggestion).not.toHaveBeenCalledWith(OLD);
   });
 
   it("refuses a listing that no longer exists with 404", async () => {
@@ -197,5 +224,14 @@ describe("POST /api/admin/sources edit", () => {
     const res = await POST(post({ ...valid, ...override }));
     expect(res.status).toBe(400);
     expect(mocks.editMasterSource).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/admin/sources remove", () => {
+  it("deletes the removed listing's card, so a later listing at that URL does not get it", async () => {
+    const url = "https://a.example/collections/all.atom";
+    const res = await POST(post({ action: "remove", url }));
+    expect(res.status).toBe(200);
+    expect(mocks.deleteFeedSuggestion).toHaveBeenCalledWith(url);
   });
 });

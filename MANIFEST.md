@@ -100,7 +100,7 @@
 - `feed_sources.url` is the primary key (unique)
 - `coffees.id` is a stable SHA1 hash of (roaster, link, publishedAt, title) — ensures deduplication across runs
 - `feed_health` is a singleton row (id=1), upserted each refresh
-- `feed_results` holds one row per feed URL, upserted each run. `fail_reason` and `fail_count` (consecutive failed runs, reset on success) record why a feed fails; a 304 run keeps the stored ETag and Last-Modified
+- `feed_results` holds one row per feed URL, upserted each run. `fail_reason` and `fail_count` (consecutive failed runs, reset on success) record why a feed fails; a 304 run keeps the stored ETag and Last-Modified; adding or editing a listing clears them for its URL
 - `site_users.username` is the primary key (unique)
 - Coffees are never deleted for age. `getCoffees()` shows only ISO-dated rows released in the last `RELEASE_WINDOW_DAYS` (30) whose roaster is the name of a listing that is on. `cleanOldData()` removes duplicate coffees and feed result rows not checked in 30 days
 - Batch inserts are chunked to 50 items to avoid SQL payload limits

@@ -374,7 +374,23 @@ describe("Edit and Remove a listing", () => {
     await page.getByText("Saved.").waitFor();
     await form.waitFor({ state: "detached" });
     expect(await sourceByName(sites.blocked.name)).toMatchObject({ url: newFeed, website: sites.blocked.website, enabled: true });
-    expect(await cardFor(page, "Manual review needed").count()).toBe(0);
+    // The page never shows a card whose URL no listing has, so check the table.
+    const left = await db().execute({ sql: "SELECT COUNT(*) AS n FROM feed_suggestions WHERE source_url = ?", args: [sites.blocked.feed] });
+    expect(Number(left.rows[0].n)).toBe(0);
+  });
+
+  it("keeps an open Edit form and what the owner typed through a list reload", async () => {
+    // Quick Add renamed Fresh Roaster's listing.
+    const name = `${sites.fresh.name} Quick Add`;
+    const page = await ownerPage();
+    await page.getByRole("button", { name: `Edit ${name}`, exact: true }).click();
+    const form = page.getByRole("form", { name: `Edit ${name}`, exact: true });
+    await form.getByLabel("Website").fill(`${sites.fresh.website}/typed`);
+    await page.getByRole("button", { name: "Run Cron" }).click();
+    await page.getByText(/^Cron done:/).waitFor();
+    // Run Cron reloads the list after its message.
+    await page.waitForLoadState("networkidle");
+    expect(await form.getByLabel("Website").inputValue()).toBe(`${sites.fresh.website}/typed`);
   });
 
   it("keeps the form open when another listing has the feed URL", async () => {

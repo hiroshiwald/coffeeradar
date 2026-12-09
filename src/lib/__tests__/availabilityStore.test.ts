@@ -12,7 +12,7 @@ const dir = mkdtempSync(path.join(tmpdir(), "coffeeradar-availability-"));
 const url = `file:${path.join(dir, "test.db")}`;
 vi.stubEnv("TURSO_DATABASE_URL", url);
 
-const { initDb, upsertCoffees, getCoffees, listCoffeesToCheck, saveAvailability } = await import("../db");
+const { initDb, upsertCoffees, upsertFeedSource, getCoffees, listCoffeesToCheck, saveAvailability } = await import("../db");
 
 function daysAgo(days: number): string {
   return new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
@@ -20,7 +20,7 @@ function daysAgo(days: number): string {
 
 function coffee(id: string, date: string, isMerch = false): CoffeeEntry {
   return {
-    id, roaster: "ILSE Coffee", coffee: `Coffee ${id}`, type: "Single Origin", process: "Washed",
+    id, roaster: "Availability Roasters", coffee: `Coffee ${id}`, type: "Single Origin", process: "Washed",
     tastingNotes: [], price: "$20", date, link: `https://ilse.example/products/${id}`, imageUrl: "", isMerch,
   };
 }
@@ -42,6 +42,8 @@ async function unavailableAt(id: string): Promise<string | null> {
 
 beforeAll(async () => {
   await initDb();
+  // Not a seed name, so the site shows these coffees only through this listing.
+  await upsertFeedSource({ name: "Availability Roasters", url: "https://ilse.example/collections/all.atom", website: "https://ilse.example" });
   await upsertCoffees([
     coffee("kivanga", daysAgo(3)),
     coffee("kainamui", daysAgo(5)),

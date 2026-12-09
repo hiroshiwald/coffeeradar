@@ -23,16 +23,27 @@ export function EditSourceForm({ source, busy, onSave, onClose }: EditSourceForm
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const saved = await onSave({ name, url, website: website || url });
+    const saved = await onSave({ name, url, website });
     if (saved) onClose();
   }
 
-  const input = "px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm";
+  // The fields are filled in, so a placeholder would never show: each has a visible label.
+  const label = "flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400";
+  const input = "px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm text-gray-900 dark:text-gray-100";
   return (
-    <form onSubmit={handleSubmit} aria-label={`Edit ${source.name}`} className="flex flex-col lg:flex-row gap-3 px-4 pb-3">
-      <input type="text" aria-label="Roaster name" value={name} onChange={(e) => setName(e.target.value)} className={`flex-1 ${input}`} required />
-      <input type="url" aria-label="Feed URL" value={url} onChange={(e) => setUrl(e.target.value)} className={`flex-[2] ${input}`} required />
-      <input type="url" aria-label="Website" value={website} onChange={(e) => setWebsite(e.target.value)} className={`flex-1 ${input}`} />
+    <form onSubmit={handleSubmit} aria-label={`Edit ${source.name}`} className="flex flex-col lg:flex-row lg:items-end gap-3 px-4 pb-3">
+      <label className={`flex-1 ${label}`}>
+        Roaster name
+        <input type="text" value={name} onChange={(e) => setName(e.target.value)} className={input} required />
+      </label>
+      <label className={`flex-[2] ${label}`}>
+        Feed URL
+        <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} className={input} required />
+      </label>
+      <label className={`flex-1 ${label}`}>
+        Website (optional)
+        <input type="url" value={website} onChange={(e) => setWebsite(e.target.value)} className={input} />
+      </label>
       <div className="flex gap-3">
         <button type="submit" disabled={busy} className="px-4 py-2 rounded-lg bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-sm disabled:opacity-50">Save</button>
         <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">Cancel</button>
