@@ -2,7 +2,7 @@ import { useState } from "react";
 
 interface AddFeedFormProps {
   busy: boolean;
-  doAction: (action: string, payload: Record<string, string>) => Promise<void>;
+  doAction: (action: string, payload: Record<string, string>) => Promise<boolean>;
 }
 
 export function AddFeedForm({ busy, doAction }: AddFeedFormProps) {

@@ -4,9 +4,9 @@
 |------|---------|-------------|
 | `src/lib/types.ts` | Shared TypeScript interfaces for the entire app | `FeedSource`, `CoffeeEntry`, `SiteUser`, `ApiResponse` |
 | `src/lib/constants.ts` | Global configuration constants | `FEED_CONCURRENCY` (25), `FEED_TIMEOUT_MS` (5000), `RELEASE_WINDOW_DAYS` (30) |
-| `src/lib/db.ts` | Turso (libSQL) persistence layer — schema, queries, migrations | `DEDUPE_COFFEES_SQL`, `RECENT_COFFEES_SQL`, `hasTurso()`, `initDb()`, `getCoffees()`, `getFeedHealth()`, `getFeedSources()`, `upsertCoffees()`, `saveFeedHealth()`, `saveFeedResults()`, `SAVE_FEED_RESULT_SQL`, `getFeedFailures()`, `cleanOldData()`, `listCoffeesToCheck()`, `saveAvailability()`, `upsertFeedSource()`, `removeFeedSource()`, `toggleFeedSource()`, `upsertFeedSuggestion()`, `listFeedSuggestions()`, `deleteFeedSuggestion()`, `dbGetSiteUsers()`, `dbGetSiteUserByUsername()`, `dbAddSiteUser()`, `dbRemoveSiteUser()`, `dbGetSettings()`, `dbSetSetting()`, `ensureDbInit()`, `chunkedBatchInsert()` |
+| `src/lib/db.ts` | Turso (libSQL) persistence layer — schema, queries, migrations | `DEDUPE_COFFEES_SQL`, `RECENT_COFFEES_SQL`, `hasTurso()`, `initDb()`, `getCoffees()`, `getFeedHealth()`, `getFeedSources()`, `upsertCoffees()`, `saveFeedHealth()`, `saveFeedResults()`, `SAVE_FEED_RESULT_SQL`, `getFeedFailures()`, `cleanOldData()`, `listCoffeesToCheck()`, `saveAvailability()`, `upsertFeedSource()`, `updateFeedSource()`, `removeFeedSource()`, `toggleFeedSource()`, `upsertFeedSuggestion()`, `listFeedSuggestions()`, `deleteFeedSuggestion()`, `dbGetSiteUsers()`, `dbGetSiteUserByUsername()`, `dbAddSiteUser()`, `dbRemoveSiteUser()`, `dbGetSettings()`, `dbSetSetting()`, `ensureDbInit()`, `chunkedBatchInsert()` |
 | `src/lib/sources.ts` | In-memory store factory for dev without Turso — closure-based, no module-level mutable state | `createInMemoryStore()`, `InMemoryStore` |
-| `src/lib/sourceStore.ts` | Storage abstraction — delegates to DB or in-memory; owns private singleton store | `listMasterSources()`, `listEnabledMasterSources()`, `addOrUpdateMasterSource()`, `removeMasterSource()`, `toggleMasterSource()`, `getSourceHealth()`, `getSourceFailures()`, `setSourceHealth()` |
+| `src/lib/sourceStore.ts` | Storage abstraction — delegates to DB or in-memory; owns private singleton store | `listMasterSources()`, `listEnabledMasterSources()`, `addOrUpdateMasterSource()`, `editMasterSource()`, `removeMasterSource()`, `toggleMasterSource()`, `getSourceHealth()`, `getSourceFailures()`, `setSourceHealth()` |
 | `src/lib/feedFilters.ts` | Pure helpers for feed health classification and source filtering | `getHealthStatus()`, `computeHealthCounts()`, `filterSources()`, `describeFailure()`, `describeRepairRun()`, `describeSiteCheck()` |
 | `src/lib/siteAuth.ts` | File-based user store fallback (reads/writes `data/local-auth.json`) | `memGetSiteUsers()`, `memGetSiteUserByUsername()`, `memAddSiteUser()`, `memRemoveSiteUser()` |
 | `src/lib/siteAuthStore.ts` | Auth storage abstraction — delegates to DB or file-based store | `hasPersistentSiteAuthStore()`, `listSiteUsers()`, `addSiteUser()`, `removeSiteUser()`, `validateSiteUser()` |
@@ -48,7 +48,7 @@
 | `src/app/api/cron/triage/route.ts` | Daily automatic feed repair — `runRepair()` with auto-apply | `GET` handler (requires `CRON_SECRET`) |
 | `src/app/api/auth/login/route.ts` | Login endpoint — validates credentials (owner first, without the database), sets session cookie, 503 JSON when the user store fails | `POST` handler |
 | `src/app/api/auth/logout/route.ts` | Logout endpoint — clears session cookie | `POST` handler |
-| `src/app/api/admin/sources/route.ts` | Admin source management — CRUD, discovery, triage, suggestions; POST dispatches to 9 module-private action handlers | `GET`, `POST` handlers |
+| `src/app/api/admin/sources/route.ts` | Admin source management — CRUD, discovery, triage, suggestions; POST dispatches to 11 module-private action handlers | `GET`, `POST` handlers |
 | `src/app/api/admin/sources/csv/route.ts` | Exports source list as CSV | `GET` handler |
 | `src/app/api/admin/site-auth/route.ts` | Admin user management — list, add, remove site users | `GET`, `POST` handlers |
 | `src/app/api/admin/refresh/route.ts` | Owner Run cron button — runs `runRefresh()` behind the owner Basic Auth | `POST` handler |
@@ -65,7 +65,8 @@
 | `src/components/coffee-table/useCoffeeFilters.ts` | Filter and sort state management hook | `useCoffeeFilters()` |
 | `src/components/owner-feeds/AddFeedForm.tsx` | Manual feed URL entry form | Client component |
 | `src/components/owner-feeds/FeedFilterBar.tsx` | Health-status filter tabs and rescan button | Client component |
-| `src/components/owner-feeds/FeedSourceItem.tsx` | Single feed source row with toggle/remove controls | Client component |
+| `src/components/owner-feeds/FeedSourceItem.tsx` | Single feed source row with toggle, edit and remove controls | Client component |
+| `src/components/owner-feeds/EditSourceForm.tsx` | Edit form for one listing's name, feed URL and website; stays open when the server refuses | Client component |
 | `src/components/owner-feeds/FeedSuggestionCard.tsx` | Dispatches to the correct suggestion card variant | Client component |
 | `src/components/owner-feeds/OwnerPageHeader.tsx` | Admin page title bar with counts and cron/export buttons | Client component |
 | `src/components/owner-feeds/QuickAddForm.tsx` | Store URL entry with auto-discovery | Client component |
@@ -73,7 +74,7 @@
 | `src/components/owner-feeds/TipLinkControl.tsx` | Tip link card — state label, switch, URL field, live preview | Client component |
 | `src/components/owner-feeds/SourceList.tsx` | Renders filtered feed source list with suggestion cards | Client component |
 | `src/components/owner-feeds/SuggestionCards.tsx` | Recommendation/deletion/manual-review card variants | Client component |
-| `src/components/owner-feeds/useOwnerActions.ts` | Admin action dispatcher hook (add, remove, toggle, etc.) | `useOwnerActions()` |
+| `src/components/owner-feeds/useOwnerActions.ts` | Admin action dispatcher hook (add, edit, remove, toggle, etc.); `doAction` resolves true when the server accepted | `useOwnerActions()` |
 | `src/components/owner-feeds/useOwnerAuth.ts` | Site auth state and user management hook | `useOwnerAuth()` |
 | `src/components/owner-feeds/useOwnerCron.ts` | Run Cron button hook | `useOwnerCron()` |
 | `src/components/owner-feeds/useOwnerRescan.ts` | Rescan button hook; reloads the list after every run | `useOwnerRescan()` |
@@ -99,9 +100,9 @@
 - `feed_sources.url` is the primary key (unique)
 - `coffees.id` is a stable SHA1 hash of (roaster, link, publishedAt, title) — ensures deduplication across runs
 - `feed_health` is a singleton row (id=1), upserted each refresh
-- `feed_results` holds one row per feed URL, upserted each run. `fail_reason` and `fail_count` (consecutive failed runs, reset on success) record why a feed fails; a 304 run keeps the stored ETag and Last-Modified
+- `feed_results` holds one row per feed URL, upserted each run. `fail_reason` and `fail_count` (consecutive failed runs, reset on success) record why a feed fails; a 304 run keeps the stored ETag and Last-Modified; adding or editing a listing clears them for its URL
 - `site_users.username` is the primary key (unique)
-- Coffees are never deleted for age. `getCoffees()` shows only ISO-dated rows released in the last `RELEASE_WINDOW_DAYS` (30). `cleanOldData()` removes duplicate coffees and feed result rows not checked in 30 days
+- Coffees are never deleted for age. `getCoffees()` shows only ISO-dated rows released in the last `RELEASE_WINDOW_DAYS` (30) whose roaster is the name of a listing that is on. `cleanOldData()` removes duplicate coffees and feed result rows not checked in 30 days
 - Batch inserts are chunked to 50 items to avoid SQL payload limits
 
 **Feed Processing**

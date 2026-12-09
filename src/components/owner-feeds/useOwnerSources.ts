@@ -6,10 +6,11 @@ export function useOwnerSources() {
   const [health, setHealth] = useState<Record<string, string>>({});
   const [failures, setFailures] = useState<Record<string, FeedFailure>>({});
   const [suggestions, setSuggestions] = useState<FeedSuggestion[]>([]);
+  // True until the first load ends. A reload replaces the rows in place, so an
+  // open Edit form and what the owner typed in it survive a Rescan or Run Cron.
   const [loading, setLoading] = useState(true);
 
   const fetchSources = useCallback(async () => {
-    setLoading(true);
     try {
       const res = await fetch("/api/admin/sources");
       const data = await res.json();

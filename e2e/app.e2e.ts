@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FRESH_COFFEES, MOVED_COFFEE, RETIRED_COFFEE } from "./mockSites";
 import { OWNER } from "./setup";
 import {
-  appUrl, basicAuth, chromium, db, failureCount, getJson, runCron, runTriage,
+  appUrl, basicAuth, chromium, db, failureCount, getJson, postOwnerAction, runCron, runTriage,
   sessionCookie, setDatabaseOutage, sites, sourceByName, useOnlyMockSources,
 } from "./helpers";
 
@@ -358,6 +358,65 @@ describe("Quick Add by store URL", () => {
     await form.getByRole("button", { name: "Discover + Add" }).click();
     await page.getByText(`Discovered feed via common path: ${sites.fresh.feed}`).waitFor();
     expect((await sourceByName(name))?.url).toBe(sites.fresh.feed);
+  });
+});
+
+// After the steps that read the feed list, because these change it.
+describe("Edit and Remove a listing", () => {
+  it("changes a listing's feed URL in place with Edit and drops the card about the old feed", async () => {
+    const newFeed = `${sites.blocked.website}/collections/all-products.atom`;
+    const page = await ownerPage();
+    await cardFor(page, "Manual review needed").waitFor();
+    await page.getByRole("button", { name: `Edit ${sites.blocked.name}` }).click();
+    const form = page.getByRole("form", { name: `Edit ${sites.blocked.name}` });
+    await form.getByLabel("Feed URL").fill(newFeed);
+    await form.getByRole("button", { name: "Save" }).click();
+    await page.getByText("Saved.").waitFor();
+    await form.waitFor({ state: "detached" });
+    expect(await sourceByName(sites.blocked.name)).toMatchObject({ url: newFeed, website: sites.blocked.website, enabled: true });
+    // The page never shows a card whose URL no listing has, so check the table.
+    const left = await db().execute({ sql: "SELECT COUNT(*) AS n FROM feed_suggestions WHERE source_url = ?", args: [sites.blocked.feed] });
+    expect(Number(left.rows[0].n)).toBe(0);
+  });
+
+  it("keeps an open Edit form and what the owner typed through a list reload", async () => {
+    // Quick Add renamed Fresh Roaster's listing.
+    const name = `${sites.fresh.name} Quick Add`;
+    const page = await ownerPage();
+    await page.getByRole("button", { name: `Edit ${name}`, exact: true }).click();
+    const form = page.getByRole("form", { name: `Edit ${name}`, exact: true });
+    await form.getByLabel("Website").fill(`${sites.fresh.website}/typed`);
+    await page.getByRole("button", { name: "Run Cron" }).click();
+    await page.getByText(/^Cron done:/).waitFor();
+    // Run Cron reloads the list after its message.
+    await page.waitForLoadState("networkidle");
+    expect(await form.getByLabel("Website").inputValue()).toBe(`${sites.fresh.website}/typed`);
+  });
+
+  it("keeps the form open when another listing has the feed URL", async () => {
+    const before = await sourceByName(sites.moved.name);
+    const page = await ownerPage();
+    await page.getByRole("button", { name: `Edit ${sites.moved.name}` }).click();
+    const form = page.getByRole("form", { name: `Edit ${sites.moved.name}` });
+    await form.getByLabel("Feed URL").fill(sites.fresh.feed);
+    await form.getByRole("button", { name: "Save" }).click();
+    await page.getByText("Another listing already uses this feed URL.").waitFor();
+    expect(await form.isVisible()).toBe(true);
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await form.waitFor({ state: "detached" });
+    expect(await sourceByName(sites.moved.name)).toEqual(before);
+  });
+
+  it("takes a removed listing's coffees off the site, keeps them stored, and shows them again when it is added back", async () => {
+    const moved = await sourceByName(sites.moved.name);
+    expect(await visibleCoffeeNames()).toContain(MOVED_COFFEE);
+    expect((await postOwnerAction({ action: "remove", url: moved!.url })).status).toBe(200);
+    expect(await visibleCoffeeNames()).not.toContain(MOVED_COFFEE);
+    const stored = await db().execute({ sql: "SELECT COUNT(*) AS n FROM coffees WHERE coffee = ?", args: [MOVED_COFFEE] });
+    expect(Number(stored.rows[0].n)).toBeGreaterThan(0);
+    const added = await postOwnerAction({ action: "add", name: sites.moved.name, url: moved!.url, website: sites.moved.website });
+    expect(added.status).toBe(200);
+    expect(await visibleCoffeeNames()).toContain(MOVED_COFFEE);
   });
 });
 

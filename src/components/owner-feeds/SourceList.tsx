@@ -10,7 +10,7 @@ interface SourceListProps {
   failures: Record<string, FeedFailure>;
   suggestionsByUrl: Record<string, FeedSuggestion>;
   busy: boolean;
-  doAction: (action: string, payload: Record<string, string>) => Promise<void>;
+  doAction: (action: string, payload: Record<string, string>) => Promise<boolean>;
   dismissSuggestion: (oldUrl: string) => Promise<void>;
   fetchSources: () => Promise<void>;
 }
@@ -41,6 +41,7 @@ export function SourceList({
             busy={busy}
             onToggle={() => doAction("toggle", { url: source.url })}
             onRemove={() => doAction("remove", { url: source.url })}
+            onEdit={(edited) => doAction("edit", { oldUrl: source.url, newUrl: edited.url, name: edited.name, website: edited.website })}
           >
             {suggestion && (
               <FeedSuggestionCard

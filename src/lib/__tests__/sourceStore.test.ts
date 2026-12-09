@@ -11,6 +11,7 @@ vi.mock("../db", () => {
     upsertFeedSource: vi.fn(async () => {}),
     removeFeedSource: vi.fn(async () => {}),
     toggleFeedSource: vi.fn(async () => {}),
+    updateFeedSource: vi.fn(async () => {}),
   };
 });
 
@@ -24,6 +25,7 @@ import * as db from "../db";
 import {
   __resetSourceStoreForTests,
   addOrUpdateMasterSource,
+  editMasterSource,
   getSourceHealth,
   listEnabledMasterSources,
   listMasterSources,
@@ -43,6 +45,12 @@ describe("sourceStore with Turso", () => {
   it("initializes the database before it reads", async () => {
     await listMasterSources();
     expect(db.ensureDbInit).toHaveBeenCalledTimes(1);
+  });
+
+  it("edits a listing through the database", async () => {
+    const edited = { name: "A", url: "http://a.com/new.atom", website: "http://a.com" };
+    await editMasterSource("http://a.com/feed", edited);
+    expect(db.updateFeedSource).toHaveBeenCalledWith("http://a.com/feed", edited);
   });
 });
 
@@ -77,6 +85,16 @@ describe("sourceStore in-memory path (no Turso)", () => {
 
     const afterRemove = await removeMasterSource("http://new.com/feed");
     expect(afterRemove.find((s) => s.url === "http://new.com/feed")).toBeUndefined();
+  });
+
+  it("edits a listing in place and keeps it off when it was off", async () => {
+    await toggleMasterSource("http://test.com/feed");
+    const after = await editMasterSource("http://test.com/feed", {
+      name: "Renamed", url: "http://test.com/new.atom", website: "http://test.com/shop",
+    });
+    expect(after).toEqual([
+      { name: "Renamed", url: "http://test.com/new.atom", website: "http://test.com/shop", enabled: false },
+    ]);
   });
 
   it("returns empty health by default", async () => {

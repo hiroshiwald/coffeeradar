@@ -174,19 +174,42 @@ export async function getFeedSources(enabledOnly = false): Promise<FeedSource[]>
   }));
 }
 
+// A listing write can change the name its coffees are stored under, so the
+// next refresh must download the feed in full. With the stored ETag or
+// Last-Modified the store can answer 304, nothing is stored under the new
+// name, and LISTED_SQL hides the rows under the old one.
+const FORGET_FEED_VALIDATORS_SQL = `UPDATE feed_results SET etag = NULL, last_modified = NULL WHERE url = ?`;
+
 export async function upsertFeedSource(source: FeedSource): Promise<void> {
   const db = getClient();
   if (!db) return;
-  await db.execute({
-    sql: `INSERT INTO feed_sources (name, url, website, enabled, updated_at)
-          VALUES (?, ?, ?, ?, datetime('now'))
-          ON CONFLICT(url) DO UPDATE SET
-            name=excluded.name,
-            website=excluded.website,
-            enabled=excluded.enabled,
-            updated_at=datetime('now')`,
-    args: [source.name, source.url, source.website || source.url, source.enabled === false ? 0 : 1],
-  });
+  await db.batch([
+    {
+      sql: `INSERT INTO feed_sources (name, url, website, enabled, updated_at)
+            VALUES (?, ?, ?, ?, datetime('now'))
+            ON CONFLICT(url) DO UPDATE SET
+              name=excluded.name,
+              website=excluded.website,
+              enabled=excluded.enabled,
+              updated_at=datetime('now')`,
+      args: [source.name, source.url, source.website || source.url, source.enabled === false ? 0 : 1],
+    },
+    { sql: FORGET_FEED_VALIDATORS_SQL, args: [source.url] },
+  ]);
+}
+
+// Changes a listing's feed URL, name and website in place. Whether it is on
+// does not change.
+export async function updateFeedSource(oldUrl: string, source: FeedSource): Promise<void> {
+  const db = getClient();
+  if (!db) return;
+  await db.batch([
+    {
+      sql: `UPDATE feed_sources SET url = ?, name = ?, website = ?, updated_at = datetime('now') WHERE url = ?`,
+      args: [source.url, source.name, source.website || source.url, oldUrl],
+    },
+    { sql: FORGET_FEED_VALIDATORS_SQL, args: [source.url] },
+  ]);
 }
 
 export async function removeFeedSource(url: string): Promise<void> {
@@ -269,24 +292,36 @@ export async function upsertCoffees(entries: CoffeeEntry[]): Promise<void> {
 const IN_WINDOW_SQL = `date LIKE '20__-%'
       AND date >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${RELEASE_WINDOW_DAYS} days')`;
 
-// Coffees are kept forever; the site shows those released in the window that
-// the store has not been seen to stop selling.
+// A coffee belongs to a listing that exists and is on. The roaster column holds
+// a copy of the listing's name, so the match is on the name. SQLite's trim()
+// and lower() ignore only outer spaces and ASCII letter case, less than
+// roasterSummary.joinKey does. A removed or turned-off listing takes its
+// coffees off the site, unless another listing that is on has the same name.
+// The rows stay.
+const LISTED_SQL = `lower(trim(roaster)) IN (SELECT lower(trim(name)) FROM feed_sources WHERE enabled = 1)`;
+
+// Coffees are kept forever; the site shows those released in the window, from
+// a listed roaster, that the store has not been seen to stop selling.
 export const RECENT_COFFEES_SQL = `
     SELECT * FROM coffees
     WHERE ${IN_WINDOW_SQL}
+      AND ${LISTED_SQL}
       AND unavailable_at IS NULL
     ORDER BY date DESC
   `;
 
-// Coffees in the window, hidden ones included so a restock shows again, in the
-// order to check them: never checked first, then the longest unchecked.
+// Coffees in the window from a listed roaster, hidden ones included so a
+// restock shows again, in the order to check them: never checked first, newest
+// release first among those (the top of the home page, and where a store that
+// republishes its archive shows up), then the longest unchecked.
 // Merchandise is not checked.
 const COFFEES_TO_CHECK_SQL = `
     SELECT id, link FROM coffees
     WHERE ${IN_WINDOW_SQL}
+      AND ${LISTED_SQL}
       AND is_merch = 0
       AND link LIKE 'http%'
-    ORDER BY availability_checked_at IS NOT NULL, availability_checked_at
+    ORDER BY availability_checked_at IS NOT NULL, availability_checked_at, date DESC
   `;
 
 export async function listCoffeesToCheck(): Promise<Array<{ id: string; link: string }>> {
@@ -365,27 +400,22 @@ export async function cleanOldFeedResults(): Promise<number> {
 }
 
 // Coffee rows are never deleted for age. This statement removes only a second
-// copy of the same coffee (same name, link and release date).
+// copy of the same coffee (same roaster name, coffee name, link and release
+// date), for example rows stored under an older id scheme. The roaster name
+// is compared as LISTED_SQL compares it.
 //
-// Grouping deliberately omits `roaster`. The roaster name is hashed into every
-// coffee id (see buildStableId in feedParser.ts), so renaming a source gives its
-// coffees new ids. They insert as new rows and the old rows survive, leaving the
-// same coffee listed twice under two names. Grouping on
-// coffee+link+date lets the next cleanup run remove the stale row.
-//
-// This is safe only because `link` is roaster-specific, which resolveLink() in
-// feedParserHelpers.ts enforces: a relative path resolves against the source's
-// own website, and anything that is not an http(s) URL falls back to that
-// website. Do not weaken that fallback. Before it existed, an empty <link>
-// element parsed to "" for every roaster, so two roasters publishing a
-// same-named coffee on the same date landed in one group and this DELETE
-// removed one of them.
+// Copies under two roaster names are kept. Renaming a listing gives its
+// coffees new ids (buildStableId hashes the roaster name), so the old rows stay
+// under the old name, and LISTED_SQL keeps them off the site. Deleting across
+// names could delete the only copy of a listing that is on: with two listings
+// that carry the same product, the last cleanup can keep the other listing's
+// copy, and removing that listing would then hide the coffee.
 export const DEDUPE_COFFEES_SQL = `
     DELETE FROM coffees
     WHERE rowid NOT IN (
       SELECT MAX(rowid)
       FROM coffees
-      GROUP BY coffee, link, date
+      GROUP BY lower(trim(roaster)), coffee, link, date
     )
   `;
 

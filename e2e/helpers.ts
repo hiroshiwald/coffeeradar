@@ -24,6 +24,16 @@ export async function getJson(path: string, headers: Record<string, string> = {}
   return { status: res.status, body: text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text };
 }
 
+// An owner action on /api/admin/sources, as the owner page sends it.
+export async function postOwnerAction(body: Record<string, string>): Promise<{ status: number; body: any }> {
+  const res = await fetch(`${appUrl}/api/admin/sources`, {
+    method: "POST",
+    headers: { ...basicAuth(), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
 export async function runCron(): Promise<any> {
   const res = await getJson("/api/cron", { Authorization: `Bearer ${CRON_SECRET}` });
   if (res.status !== 200) throw new Error(`/api/cron returned ${res.status}: ${JSON.stringify(res.body)}`);

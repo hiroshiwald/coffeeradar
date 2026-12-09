@@ -93,7 +93,22 @@ describe("DEDUPE_COFFEES_SQL", () => {
     return res.rows.map((r) => String(r.roaster));
   }
 
-  it("keeps the renamed row and drops the pre-rename duplicate", async () => {
+  it("drops a second copy under the same roaster name, ignoring ASCII case and outer spaces", async () => {
+    const db = await makeDb();
+    await insert(db, [
+      ["old-id", "Resident Coffee Roasters", "Kenya Kiriga AA", "https://resident.coffee/p/1", "2026-09-01"],
+      ["new-id", " resident coffee roasters ", "Kenya Kiriga AA", "https://resident.coffee/p/1", "2026-09-01"],
+    ]);
+
+    const result = await db.execute(DEDUPE_COFFEES_SQL);
+
+    expect(result.rowsAffected).toBe(1);
+    expect(await roasters(db)).toEqual([" resident coffee roasters "]);
+  });
+
+  // The site shows only the copy of a listing that is on (LISTED_SQL), so a
+  // copy under another name is never the only copy a listing has.
+  it("keeps copies of one product under two roaster names", async () => {
     const db = await makeDb();
     await insert(db, [
       ["old-id", "Shop Coffee - Resident Coffee Roasters", "Kenya Kiriga AA", "https://resident.coffee/p/1", "2026-09-01"],
@@ -102,8 +117,7 @@ describe("DEDUPE_COFFEES_SQL", () => {
 
     const result = await db.execute(DEDUPE_COFFEES_SQL);
 
-    expect(result.rowsAffected).toBe(1);
-    expect(await roasters(db)).toEqual(["Resident Coffee Roasters"]);
+    expect(result.rowsAffected).toBe(0);
   });
 
   it("keeps coffees that share a name across roasters", async () => {

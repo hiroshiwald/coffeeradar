@@ -3,9 +3,11 @@ import {
   hasTurso,
   listFeedSuggestions,
   deleteFeedSuggestion,
+  upsertFeedSuggestion,
 } from "@/lib/db";
 import {
   addOrUpdateMasterSource,
+  editMasterSource,
   getSourceFailures,
   getSourceHealth,
   listMasterSources,
@@ -159,11 +161,52 @@ async function handleAdd(body: Record<string, unknown>) {
   return NextResponse.json({ sources });
 }
 
+// Before a listing moves to newUrl. A card at newUrl was left by a removed
+// listing and does not apply. Moving an automatically replaced feed back to
+// its original feed is an Undo, so it gets Undo's hands-off card first, as
+// undoAutoReplace writes it; otherwise the next repair run replaces it again.
+async function prepareCardsForMove(oldUrl: string, newUrl: string): Promise<void> {
+  const cards = await listFeedSuggestions();
+  const undoes = cards.some((c) => c.sourceUrl === oldUrl && c.reason === "auto_replaced" && c.suggestedFeedUrl === newUrl);
+  if (undoes) await upsertFeedSuggestion({ sourceUrl: newUrl, preflightOk: false, reason: "owner_kept" });
+  else await deleteFeedSuggestion(newUrl);
+}
+
+const LISTING_GONE = "This listing no longer exists. Reload the page.";
+
+// Changes a listing's feed URL, name and website in place, so the owner does
+// not have to remove it and add it again. A card about the old feed no longer
+// applies, so it is deleted. An empty website means the feed URL, as in Add.
+async function handleEdit(body: Record<string, unknown>) {
+  const { oldUrl, newUrl, name, website } = body;
+  if (!isValidUrl(oldUrl) || !isValidUrl(newUrl) || !isNonEmptyString(name)) {
+    return NextResponse.json({ error: "oldUrl and newUrl must be valid URLs, name must be a non-empty string" }, { status: 400 });
+  }
+  if (website !== undefined && website !== "" && !isValidUrl(website)) {
+    return NextResponse.json({ error: "website must be a valid URL if provided" }, { status: 400 });
+  }
+  const current = await listMasterSources();
+  if (!current.some((s) => s.url === oldUrl)) return NextResponse.json({ error: LISTING_GONE }, { status: 404 });
+  const urlChanged = newUrl !== oldUrl;
+  if (urlChanged && current.some((s) => s.url === newUrl)) {
+    return NextResponse.json({ error: "Another listing already uses this feed URL." }, { status: 409 });
+  }
+  if (urlChanged && hasTurso()) await prepareCardsForMove(oldUrl, newUrl);
+  const sources = await editMasterSource(oldUrl, { name, url: newUrl, website: (website as string) || newUrl });
+  // A repair run can remove the listing between the check above and the write.
+  if (!sources.some((s) => s.url === newUrl)) return NextResponse.json({ error: LISTING_GONE }, { status: 404 });
+  if (urlChanged && hasTurso()) await deleteFeedSuggestion(oldUrl);
+  const suggestions = hasTurso() ? await listFeedSuggestions() : [];
+  return NextResponse.json({ sources, suggestions });
+}
+
 async function handleRemove(body: Record<string, unknown>) {
   if (!isValidUrl(body.url)) {
     return NextResponse.json({ error: "url must be a valid URL" }, { status: 400 });
   }
   const sources = await removeMasterSource(body.url);
+  // A card left behind would show on, and steer repair for, a later listing at this URL.
+  if (hasTurso()) await deleteFeedSuggestion(body.url);
   return NextResponse.json({ sources });
 }
 
@@ -197,6 +240,7 @@ export async function POST(request: NextRequest) {
     case "undo_auto_replace":  return handleUndoAutoReplace(body);
     case "preview_feed":       return handlePreviewFeed(body);
     case "add":                return handleAdd(body);
+    case "edit":               return handleEdit(body);
     case "remove":             return handleRemove(body);
     case "toggle":             return handleToggle(body);
     default:

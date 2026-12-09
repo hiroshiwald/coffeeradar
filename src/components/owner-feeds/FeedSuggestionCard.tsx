@@ -13,7 +13,7 @@ interface FeedSuggestionCardProps {
   suggestion: FeedSuggestion;
   source: FeedSource;
   busy: boolean;
-  doAction: (action: string, payload: Record<string, string>) => Promise<void>;
+  doAction: (action: string, payload: Record<string, string>) => Promise<boolean>;
   onDismiss: () => Promise<void>;
   fetchSources: () => Promise<void>;
 }

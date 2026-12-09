@@ -13,7 +13,7 @@ const dir = mkdtempSync(path.join(tmpdir(), "coffeeradar-retention-"));
 const url = `file:${path.join(dir, "test.db")}`;
 vi.stubEnv("TURSO_DATABASE_URL", url);
 
-const { initDb, upsertCoffees, cleanOldData, getCoffees } = await import("../db");
+const { initDb, upsertCoffees, upsertFeedSource, cleanOldData, getCoffees } = await import("../db");
 
 function daysAgo(days: number): string {
   return new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
@@ -44,6 +44,7 @@ async function storedIds(): Promise<string[]> {
 describe("coffee retention and display window", () => {
   beforeAll(async () => {
     await initDb();
+    await upsertFeedSource({ name: "X Coffee", url: "https://x.coffee/collections/all.atom", website: "https://x.coffee" });
     await upsertCoffees([
       coffee("recent", "Kenya Kiriga", daysAgo(10)),
       coffee("edge-in", "Colombia Wilder", daysAgo(29)),
