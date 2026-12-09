@@ -147,6 +147,28 @@ describe("visitor login", () => {
   });
 });
 
+describe("Clarity tag (src/app/layout.tsx)", () => {
+  const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0 Safari/537.36";
+  const HEADLESS_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) HeadlessChrome/120.0.0.0 Safari/537.36";
+
+  // Playwright sets navigator.webdriver to true; the init script sets it to false.
+  it.each([
+    ["webdriver on, browser user agent: not loaded", true, BROWSER_UA, "undefined"],
+    ["webdriver off, HeadlessChrome user agent: not loaded", false, HEADLESS_UA, "undefined"],
+    ["webdriver off, browser user agent: loaded", false, BROWSER_UA, "function"],
+  ])("%s", async (_label, webdriver, userAgent, expected) => {
+    const context = await browser.newContext({ userAgent });
+    if (!webdriver) {
+      await context.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
+    }
+    // Never send test sessions to the real Clarity project.
+    await context.route(/clarity\.ms/, (route: any) => route.abort());
+    const page = await context.newPage();
+    await page.goto(`${appUrl}/login`);
+    expect(await page.evaluate(() => typeof (window as any).clarity)).toBe(expected);
+  });
+});
+
 describe("refresh, retention and the 30-day display window", () => {
   it("shows recent coffees before a refresh has checked them", async () => {
     expect(await visibleCoffeeNames()).toEqual(expect.arrayContaining([REMOVED_COFFEE, SOLD_OUT_COFFEE]));

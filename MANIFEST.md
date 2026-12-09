@@ -41,7 +41,7 @@
 | `src/app/login/page.tsx` | Login page; shows an error and re-enables the button on any failed reply | Client component |
 | `src/app/roasters/page.tsx` | Roasters page — auth guard, loads sources via `listEnabledMasterSources()` | Server component |
 | `src/app/owner/feeds/page.tsx` | Admin panel orchestrator — delegates to extracted hooks and components | Client component |
-| `src/app/layout.tsx` | Root layout; inline `<head>` scripts for the dark theme and the Microsoft Clarity tag (project `zpiise5vuf`) | Server component |
+| `src/app/layout.tsx` | Root layout; inline `<head>` scripts for the dark theme and the Microsoft Clarity tag (project `zpiise5vuf`); the tag does not load when `navigator.webdriver` is true or the user agent has `HeadlessChrome` | Server component |
 | `src/app/error.tsx` | Error page for any page that fails to render, for example during a database outage; "Try again" refreshes and re-renders | Client component |
 | `src/app/api/coffees/route.ts` | Public API — serves cached coffees, optional manual refresh | `GET` handler |
 | `src/app/api/cron/route.ts` | Cron endpoint — fetches all feeds, persists, cleans old data | `GET` handler (bearer token auth) |
