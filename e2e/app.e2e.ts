@@ -1,7 +1,7 @@
 // End-to-end tests against the production build. The steps run in order and
 // share one database: feeds fail run after run until the repair cron acts.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FRESH_COFFEES, MOVED_COFFEE } from "./mockSites";
+import { FRESH_COFFEES, MOVED_COFFEE, RETIRED_COFFEE } from "./mockSites";
 import { OWNER } from "./setup";
 import {
   appUrl, basicAuth, chromium, db, failureCount, getJson, runCron, runTriage,
@@ -10,6 +10,8 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ARCHIVED_COFFEE = "Archive Lot Sumatra";
+const REMOVED_COFFEE = "Rwanda Removed Lot";
+const SOLD_OUT_COFFEE = "Peru Sold Out Lot";
 
 let browser: any;
 
@@ -49,6 +51,14 @@ beforeAll(async () => {
           VALUES ('archived-1', ?, ?, ?, ?, datetime('now', '-45 days'))`,
     args: [sites.fresh.name, ARCHIVED_COFFEE, `${sites.fresh.website}/products/archive`, old],
   });
+  // Two recent coffees the store no longer sells: one product page is gone, one
+  // is sold out. The first refresh must hide both.
+  for (const [id, coffee, slug] of [["removed-1", REMOVED_COFFEE, "removed"], ["sold-out-1", SOLD_OUT_COFFEE, "sold-out-lot"]]) {
+    await db().execute({
+      sql: `INSERT INTO coffees (id, roaster, coffee, link, date) VALUES (?, ?, ?, ?, ?)`,
+      args: [id, sites.fresh.name, coffee, `${sites.fresh.website}/products/${slug}`, new Date(Date.now() - 2 * DAY_MS).toISOString()],
+    });
+  }
   browser = await chromium().launch();
 });
 
@@ -138,9 +148,13 @@ describe("visitor login", () => {
 });
 
 describe("refresh, retention and the 30-day display window", () => {
+  it("shows recent coffees before a refresh has checked them", async () => {
+    expect(await visibleCoffeeNames()).toEqual(expect.arrayContaining([REMOVED_COFFEE, SOLD_OUT_COFFEE]));
+  });
+
   it("stores the working feed's coffees and records why the others failed", async () => {
     const summary = await runCron();
-    expect(summary).toMatchObject({ ok: true, inserted: 2, healthy: 1, failed: 3, total: 4 });
+    expect(summary).toMatchObject({ ok: true, inserted: 2, checked: 4, unavailable: 2, healthy: 1, failed: 3, total: 4 });
     expect(await failureCount(sites.moved.feed)).toEqual({ reason: "http_404", count: 1 });
     expect(await failureCount(sites.dead.feed)).toEqual({ reason: "network", count: 1 });
     expect(await failureCount(sites.blocked.feed)).toEqual({ reason: "http_503", count: 1 });
@@ -152,6 +166,19 @@ describe("refresh, retention and the 30-day display window", () => {
     const names = await visibleCoffeeNames();
     expect(names).toEqual(expect.arrayContaining(FRESH_COFFEES));
     expect(names).not.toContain(ARCHIVED_COFFEE);
+  });
+
+  it("hides coffees the store no longer sells and keeps them stored", async () => {
+    const stored = await db().execute("SELECT unavailable_at FROM coffees WHERE id IN ('removed-1', 'sold-out-1')");
+    expect(stored.rows.map((r) => r.unavailable_at)).toEqual([expect.any(String), expect.any(String)]);
+    const names = await visibleCoffeeNames();
+    expect(names).not.toContain(REMOVED_COFFEE);
+    expect(names).not.toContain(SOLD_OUT_COFFEE);
+  });
+
+  it("never stores a feed entry the roaster tagged as archived", async () => {
+    const stored = await db().execute({ sql: "SELECT COUNT(*) AS n FROM coffees WHERE coffee = ?", args: [RETIRED_COFFEE] });
+    expect(stored.rows[0].n).toBe(0);
   });
 
   it("does not find the old coffee with search", async () => {
@@ -177,7 +204,7 @@ describe("owner page: failure reasons, Run Cron and Rescan", () => {
   it("runs a refresh from the Run Cron button", async () => {
     const page = await ownerPage();
     await page.getByRole("button", { name: "Run Cron" }).click();
-    await page.getByText(/Cron done: \d+ coffees inserted, 1\/4 feeds healthy\./).waitFor();
+    await page.getByText(/Cron done: \d+ coffees inserted, \d+ of \d+ checked not for sale, 1\/4 feeds healthy\./).waitFor();
     expect((await failureCount(sites.moved.feed))?.count).toBe(2);
   });
 

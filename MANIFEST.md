@@ -4,7 +4,7 @@
 |------|---------|-------------|
 | `src/lib/types.ts` | Shared TypeScript interfaces for the entire app | `FeedSource`, `CoffeeEntry`, `SiteUser`, `ApiResponse` |
 | `src/lib/constants.ts` | Global configuration constants | `FEED_CONCURRENCY` (25), `FEED_TIMEOUT_MS` (5000), `RELEASE_WINDOW_DAYS` (30) |
-| `src/lib/db.ts` | Turso (libSQL) persistence layer — schema, queries, migrations | `DEDUPE_COFFEES_SQL`, `RECENT_COFFEES_SQL`, `hasTurso()`, `initDb()`, `getCoffees()`, `getFeedHealth()`, `getFeedSources()`, `upsertCoffees()`, `saveFeedHealth()`, `saveFeedResults()`, `SAVE_FEED_RESULT_SQL`, `getFeedFailures()`, `cleanOldData()`, `upsertFeedSource()`, `removeFeedSource()`, `toggleFeedSource()`, `upsertFeedSuggestion()`, `listFeedSuggestions()`, `deleteFeedSuggestion()`, `dbGetSiteUsers()`, `dbGetSiteUserByUsername()`, `dbAddSiteUser()`, `dbRemoveSiteUser()`, `dbGetSettings()`, `dbSetSetting()`, `ensureDbInit()`, `chunkedBatchInsert()` |
+| `src/lib/db.ts` | Turso (libSQL) persistence layer — schema, queries, migrations | `DEDUPE_COFFEES_SQL`, `RECENT_COFFEES_SQL`, `hasTurso()`, `initDb()`, `getCoffees()`, `getFeedHealth()`, `getFeedSources()`, `upsertCoffees()`, `saveFeedHealth()`, `saveFeedResults()`, `SAVE_FEED_RESULT_SQL`, `getFeedFailures()`, `cleanOldData()`, `listCoffeesToCheck()`, `saveAvailability()`, `upsertFeedSource()`, `removeFeedSource()`, `toggleFeedSource()`, `upsertFeedSuggestion()`, `listFeedSuggestions()`, `deleteFeedSuggestion()`, `dbGetSiteUsers()`, `dbGetSiteUserByUsername()`, `dbAddSiteUser()`, `dbRemoveSiteUser()`, `dbGetSettings()`, `dbSetSetting()`, `ensureDbInit()`, `chunkedBatchInsert()` |
 | `src/lib/sources.ts` | In-memory store factory for dev without Turso — closure-based, no module-level mutable state | `createInMemoryStore()`, `InMemoryStore` |
 | `src/lib/sourceStore.ts` | Storage abstraction — delegates to DB or in-memory; owns private singleton store | `listMasterSources()`, `listEnabledMasterSources()`, `addOrUpdateMasterSource()`, `removeMasterSource()`, `toggleMasterSource()`, `getSourceHealth()`, `getSourceFailures()`, `setSourceHealth()` |
 | `src/lib/feedFilters.ts` | Pure helpers for feed health classification and source filtering | `getHealthStatus()`, `computeHealthCounts()`, `filterSources()`, `describeFailure()`, `describeRepairRun()`, `describeSiteCheck()` |
@@ -16,12 +16,12 @@
 | `src/lib/feedFetcher.ts` | Concurrent feed orchestration with batching and deduplication; `deduplicateEntries` keeps the newest entry per ID, `recentNewestFirst` applies the 30-day window | `fetchAllFeeds()` |
 | `src/lib/feedParser.ts` | Atom/RSS parsing and normalization into `CoffeeEntry` | `parseFeed()`, `parseAtomFeed()`, `parseRssFeed()` |
 | `src/lib/feedParserHelpers.ts` | Pure extraction helpers for XML text, images, prices, and entry links | `deepText()`, `extractImage()`, `extractProductType()`, `extractShopifyPrice()`, `extractShopifyTags()`, `resolveLink()` |
-| `src/lib/heuristics.ts` | Coffee metadata detection — type, process, tasting notes, price, merch | `detectType()`, `detectProcess()`, `extractNotes()`, `extractPrice()`, `isMerchandise()` |
-| `src/lib/heuristicsData.ts` | Static vocabularies — origins, processes, note words, merch keywords | `ORIGINS`, `PROCESS_MAP`, `NOTE_PATTERNS`, `NOTE_WORDS`, `TEXTURE_NOTE_WORDS`, `MERCH_KEYWORDS`, `MERCH_PRODUCT_TYPES` |
+| `src/lib/heuristics.ts` | Coffee metadata detection — type, process, tasting notes, price, merch, retired tags | `detectType()`, `detectProcess()`, `extractNotes()`, `extractPrice()`, `isMerchandise()`, `hasRetiredTag()` |
+| `src/lib/heuristicsData.ts` | Static vocabularies — origins, processes, note words, merch keywords | `ORIGINS`, `PROCESS_MAP`, `NOTE_PATTERNS`, `NOTE_WORDS`, `TEXTURE_NOTE_WORDS`, `MERCH_KEYWORDS`, `COFFEE_NAME_MERCH_KEYWORDS`, `MERCH_TAG_WORDS`, `MERCH_PRODUCT_TYPES`, `MERCH_TYPE_ITEMS`, `COFFEE_TYPE_WORDS`, `RETIRED_TAGS` |
 | `src/lib/feedDiscovery.ts` | Discovers feed URLs from store URLs via autodiscovery and common paths; fetches each step's candidates at once, about 15 s at worst | `discoverFeedFromStoreUrl()` |
 | `src/lib/feedTriage.ts` | Two-step triage for one failed feed: home-page check (alive, dead on strong evidence only, or blocked), then feed probing | `triageFailedFeed()`, `buildFeedUrls()` |
 | `src/lib/feedRepair.ts` | Bounded repair runner for failed feeds — picks candidates, triages, validates, saves cards or applies changes | `runRepair()`, `decideRepair()`, `selectCandidates()`, `undoAutoReplace()`, `REPAIR_BUDGET_MS`, `FEED_REPAIR_BUDGET_MS`, `AUTO_REPLACE_MIN_FAILURES`, `AUTO_DISABLE_MIN_FAILURES` |
-| `src/lib/feedValidator.ts` | Validates feed URL returns parseable XML with entries; bounded fetch shared with feedDiscovery and feedPreview | `validateFeedUrl()`, `fetchBody()`, `isCoffeeEntry()`, `looksLikeFeed()` |
+| `src/lib/feedValidator.ts` | Validates feed URL returns parseable XML with entries; bounded fetch shared with feedDiscovery and feedPreview | `validateFeedUrl()`, `fetchBody()`, `looksLikeFeed()` |
 | `src/lib/feedPreview.ts` | The newest coffees in a suggested feed, for the owner's Preview button | `previewFeed()`, `PREVIEW_LIMIT` |
 | `src/lib/coffeeFilters.ts` | Client-side filtering and sorting logic | `filterCoffees()`, `sortCoffees()`, `countNotes()` |
 | `src/lib/roasterSummary.ts` | Joins feed sources to coffees for the roasters index | `summarizeRoasters()`, `countActive()`, `groupLetter()`, `groupByLetter()` |
@@ -33,7 +33,8 @@
 | `src/lib/noteColors.ts` | Maps tasting note names to Tailwind color classes | `getNoteColor()` |
 | `src/lib/formatters.ts` | Date and text formatting utilities | `timeAgo()`, `formatDate()`, `formatHostname()`, `formatPreviewLine()` |
 | `src/lib/logger.ts` | Console wrapper, silent under test | `logger` |
-| `src/lib/refresh.ts` | One full refresh: fetch, store coffees and feed health, clean up | `runRefresh()` |
+| `src/lib/refresh.ts` | One full refresh: fetch, store coffees and feed health, clean up, check product pages | `runRefresh()` |
+| `src/lib/availability.ts` | Checks product pages (Shopify `.js` JSON, else the page status) and saves which coffees are not for sale | `runAvailabilityChecks()`, `checkAvailability()`, `judgeShopifyProduct()`, `judgePageStatus()`, `shopifyProductJsonUrl()` |
 | `src/lib/safeRedirect.ts` | Keeps the `/login?redirect=` target on this site | `safeRedirectPath()` |
 | `src/lib/fallback.ts` | Demo data when feeds are unavailable | `FALLBACK_COFFEES` |
 | `src/app/page.tsx` | Home page — renders coffee table with auth guard | Server component |

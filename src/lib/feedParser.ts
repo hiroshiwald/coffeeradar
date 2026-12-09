@@ -1,7 +1,7 @@
 import { createHash } from "crypto";
 import { XMLParser } from "fast-xml-parser";
 import { CoffeeEntry } from "./types";
-import { detectType, detectProcess, extractNotes, extractPrice, isMerchandise } from "./heuristics";
+import { detectType, detectProcess, extractNotes, extractPrice, hasRetiredTag, isMerchandise } from "./heuristics";
 import {
   deepText,
   extractImage,
@@ -29,6 +29,8 @@ function buildStableId(roaster: string, urlOrTitle: string, publishedAt: string,
   return createHash("sha1").update(normalized).digest("hex");
 }
 
+// Entries the roaster tagged as retired (see RETIRED_TAGS) are dropped: they are
+// not for sale, and a feed of nothing else counts as having no entries.
 export function parseAtomFeed(xml: string, roaster: string, website: string): CoffeeEntry[] {
   try {
     const doc = parser.parse(xml);
@@ -36,13 +38,14 @@ export function parseAtomFeed(xml: string, roaster: string, website: string): Co
     if (!feed?.entry) return [];
     const entries = Array.isArray(feed.entry) ? feed.entry : [feed.entry];
 
-    return entries.map((e: Record<string, unknown>, i: number) => {
+    const parsed = entries.map((e: Record<string, unknown>, i: number): CoffeeEntry | null => {
+      const shopifyTags = extractShopifyTags(e);
+      if (hasRetiredTag(shopifyTags)) return null;
       const title = deepText(e.title);
       const summary = deepText(e.summary);
       const content = deepText(e.content);
       const encoded = deepText(e["content:encoded"]);
 
-      const shopifyTags = extractShopifyTags(e);
       const productType = extractProductType(e);
       const allText = stripHtml(
         `${title} ${summary} ${content} ${encoded} ${shopifyTags.join(" ")} ${productType}`,
@@ -69,6 +72,7 @@ export function parseAtomFeed(xml: string, roaster: string, website: string): Co
         isMerch: isMerchandise(title, productType, shopifyTags),
       };
     });
+    return parsed.filter((entry: CoffeeEntry | null): entry is CoffeeEntry => entry !== null);
   } catch (err) {
     logger.warn("feedParser: failed to parse atom feed", { roaster, err });
     return [];

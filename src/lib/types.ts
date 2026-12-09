@@ -19,6 +19,15 @@ export interface CoffeeEntry {
   isMerch: boolean;
 }
 
+// Whether the store still sells a coffee, from its product page. "unknown"
+// (blocked, timed out, unexpected answer) changes nothing.
+export type Availability = "available" | "unavailable" | "unknown";
+
+export interface AvailabilityResult {
+  id: string;
+  availability: Availability;
+}
+
 // Why a feed's last run failed and how many runs in a row it has failed.
 export interface FeedFailure {
   reason: string;

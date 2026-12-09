@@ -108,19 +108,54 @@ export const TEXTURE_NOTE_WORDS: ReadonlySet<string> = new Set([
   "Candied", "Funky", "Wild",
 ]);
 
+// The merch word lists below match whole words, ignoring case. A plural "s" or
+// "es" also matches: "pin" matches "Pins" but not "Pink Bourbon".
+
+// Title words that mark merchandise, whatever the product type says.
 export const MERCH_KEYWORDS: readonly string[] = [
-  "sweatshirt", "hoodie", "t-shirt", "tee shirt", "shirt", "tank top",
-  "sticker", "decal", "patch", "pin", "enamel pin",
-  "mug", "cup", "tumbler", "thermos", "flask", "bottle", "water bottle",
-  "beanie", "hat", "cap", "snapback", "trucker hat",
-  "tote", "tote bag", "bag", "backpack", "pouch",
-  "gift card", "gift set", "subscription", "class", "workshop",
-  "grinder", "brewer", "kettle", "dripper", "filter", "scale",
+  "sweatshirt", "hoodie", "shirt", "tee", "tank top",
+  "sticker", "decal", "patch", "pin",
+  "mug", "tumbler", "thermos", "flask", "bottle",
+  "beanie", "hat", "cap", "snapback", "tote", "backpack",
+  "subscription", "workshop", "cupping",
+  "grinder", "kettle", "dripper", "filter paper", "scale",
   "candle", "soap", "poster", "print", "book", "zine",
   "chocolate bar", "syrup", "oat milk",
 ];
 
-export const MERCH_PRODUCT_TYPES: readonly string[] = [
-  "apparel", "clothing", "accessories", "merchandise", "merch",
-  "gift", "equipment", "gear", "drinkware", "brewing",
+// Title words that mark merchandise only when the product type does not name
+// coffee: coffees are also called "Filter Roast", "5lb Bag", "Cup of Excellence".
+export const COFFEE_NAME_MERCH_KEYWORDS: readonly string[] = [
+  "bag", "pouch", "cup", "class", "brewer", "filter",
 ];
+
+// Category words that mark merchandise in a tag. Stores tag coffees "gift",
+// "brewing" and "accessories", so those words count only in a title or type.
+export const MERCH_TAG_WORDS: readonly string[] = [
+  "merch", "merchandise", "apparel", "clothing", "equipment", "gear", "drinkware",
+];
+
+// Category words that mark merchandise in a title or product type.
+export const MERCH_PRODUCT_TYPES: readonly string[] = [
+  ...MERCH_TAG_WORDS, "accessories", "gift", "brewing",
+];
+
+// Product-type words for one merch item. Not "mug": one roaster types its
+// coffees "Special Mug".
+export const MERCH_TYPE_ITEMS: readonly string[] = [
+  "machine", "grinder", "tool", "scale", "maker", "tumbler", "kettle",
+  "dripper", "brewer", "filter paper", "filters",
+];
+
+// Product-type words that name coffee.
+export const COFFEE_TYPE_WORDS: readonly string[] = [
+  "coffee", "bean", "espresso", "filter", "blend", "single origin",
+  "decaf", "roast", "instant", "drip",
+];
+
+// Shopify tags a roaster puts on a product it no longer sells, matched whole and
+// ignoring case. ILSE Coffee tags its coffee archive "archived", and its store
+// still reports those products as available.
+export const RETIRED_TAGS: ReadonlySet<string> = new Set([
+  "archived", "archive", "sold out", "sold-out", "soldout", "discontinued",
+]);

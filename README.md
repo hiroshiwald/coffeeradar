@@ -34,9 +34,10 @@ CoffeeRadar is a Next.js app that aggregates recent coffee releases from special
    - DB-backed `feed_sources` table when Turso is configured, or
    - in-memory list seeded from `data/sources.json`.
 2. `fetchAllFeeds()` fetches enabled feeds with bounded concurrency.
-3. `parseFeed()` handles Atom and RSS formats and extracts normalized coffee entries.
+3. `parseFeed()` handles Atom and RSS formats and extracts normalized coffee entries. It drops Shopify entries with a retired tag such as `archived` or `sold out` (`RETIRED_TAGS`).
 4. Entries released in the last 30 days (`RELEASE_WINDOW_DAYS`) are kept, sorted by date, and stored.
-5. Public UI fetches `/api/coffees` and renders the table.
+5. The cron refresh then checks product pages (`runAvailabilityChecks`) and marks coffees the store no longer sells.
+6. Public UI fetches `/api/coffees` and renders the table.
 
 ### Storage modes
 
@@ -221,7 +222,7 @@ Current suites in `src/lib/__tests__/`:
 - `coffeeFilters.test.ts` — Client-side filtering logic
 - `formatters.test.ts` — Date and text formatting utilities, including the Preview line
 - `noteColors.test.ts` — Tasting note color mapping
-- `heuristics.test.ts` — Coffee type and process heuristics
+- `heuristics.test.ts` — Coffee type, process and merchandise heuristics
 - `heuristicsHelpers.test.ts` — Tokenization, noise filtering, and case normalization
 - `db.test.ts` — `chunkedBatchInsert` helper, and `DEDUPE_COFFEES_SQL` against an in-memory SQLite
 - `sourceStore.test.ts` — Source list reads and writes; the database is set up before the first read
@@ -277,6 +278,7 @@ Every captured coffee is kept. The site shows only coffees released in the last 
 
 - A refresh captures entries released in the last 30 days (`RELEASE_WINDOW_DAYS` in `src/lib/constants.ts`).
 - Stored coffees are never deleted for age. `getCoffees()` (`RECENT_COFFEES_SQL`) returns only rows whose ISO release date is inside the window, so the table, search, filters and the roasters page show the same window.
+- The store decides if a coffee is for sale. After each cron refresh, `runAvailabilityChecks` checks product pages until 40 seconds after the refresh started, coffees never checked first. It runs 10 checks at a time, with one request at a time to each store. A store's first request with no answer ends its checks for that run. On Shopify it reads `/products/<handle>.js`: `available: false` or a retired tag means not for sale. It reads the product page only when that address answers 404 or something that is not product JSON. On other stores only a 404 or 410 page means not for sale. A coffee not for sale gets `unavailable_at` and is hidden, but its row is kept. A later check that finds it for sale shows it again. A failed check changes nothing. Merch is not checked.
 - A second copy of the same coffee (same name, link and release date) is removed.
 - Feed result status rows not checked in 30 days are cleaned.
 
@@ -325,9 +327,10 @@ This cleanup is run during cron refresh and manual refresh flows.
 ### Feed pipeline
 - `src/lib/feedFetcher.ts` — Concurrent feed fetch orchestration.
 - `src/lib/feedParser.ts` — Atom/RSS parsing and normalization (delegates extraction to helpers).
+- `src/lib/availability.ts` — Product page checks that hide coffees the store no longer sells.
 - `src/lib/feedParserHelpers.ts` — Pure helpers for image, price, and text extraction.
 - `src/lib/feedDiscovery.ts` — Store URL to feed URL discovery (logs failures via `logger`).
-- `src/lib/heuristics.ts` — Coffee type, process, and tasting note logic.
+- `src/lib/heuristics.ts` — Coffee type, process, tasting note and merchandise logic. A product is merch by whole words: a merch category in its title or product type, a merch item in its product type, a merch category in a tag, or a merch word in its title. When the product type names coffee, tags are not read and title words that also name coffees (filter, bag, pouch, cup, class, brewer) do not count, so "Filter Roast" and "5lb Bag" stay coffees.
 - `src/lib/heuristicsData.ts` — Static vocabularies and regexes consumed by `heuristics.ts`.
 - `src/lib/logger.ts` — Tiny console wrapper, silent under Vitest.
 

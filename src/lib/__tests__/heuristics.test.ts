@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { detectType, detectProcess, extractNotes, extractPrice, isMerchandise } from "../heuristics";
+import { detectType, detectProcess, extractNotes, extractPrice, hasRetiredTag, isMerchandise } from "../heuristics";
 
 describe("detectType", () => {
   it("detects blend", () => {
@@ -206,5 +206,79 @@ describe("isMerchandise", () => {
   it("does not flag coffee as merch", () => {
     expect(isMerchandise("Ethiopia Yirgacheffe", "coffee", ["single-origin"])).toBe(false);
     expect(isMerchandise("Morning Blend", "", [])).toBe(false);
+  });
+
+  it.each(["Colombia Pink Bourbon", "House Classic", "Honduras Capucas", "Kenya Kiamugumo AB", "Blueprint Espresso"])(
+    "matches whole words only: %s",
+    (title) => {
+      expect(isMerchandise(title, "", [])).toBe(false);
+    },
+  );
+
+  it.each(["Logo Stickers", "Embroidered Patches", "Chemex Filters"])("matches plurals: %s", (title) => {
+    expect(isMerchandise(title, "", [])).toBe(true);
+  });
+
+  it("adds es only after s, x, z, ch or sh", () => {
+    expect(isMerchandise("Twin Pines Blend", "Coffee", [])).toBe(false);
+  });
+
+  it("does not end a word at a combining accent", () => {
+    // "Piña" with the tilde as a separate character (NFD).
+    expect(isMerchandise("Pin\u0303a Colada Co-Ferment", "Coffee", [])).toBe(false);
+  });
+
+  it("matches a hyphen where a word list has a space", () => {
+    expect(isMerchandise("Ethiopia Filter Roast", "Single-Origin", [])).toBe(false);
+  });
+
+  it.each(["Kenya AA - Filter", "Kona Peaberry (5lb Bag)", "Cup of Excellence Lot 4", "K-Cup Brewers Pack"])(
+    "keeps coffee-name words on a coffee product type: %s",
+    (title) => {
+      expect(isMerchandise(title, "Coffee", [])).toBe(false);
+    },
+  );
+
+  it("flags coffee-name words when the product type does not name coffee", () => {
+    expect(isMerchandise("Canvas Bag", "", [])).toBe(true);
+    expect(isMerchandise("Hario V60 Brewer", "Goods", [])).toBe(true);
+  });
+
+  it("flags other merch words on a coffee product type", () => {
+    expect(isMerchandise("Camp Mug", "Coffee", [])).toBe(true);
+    expect(isMerchandise("Hario Filter Paper", "Coffee", [])).toBe(true);
+  });
+
+  it("flags an item word in the product type", () => {
+    expect(isMerchandise("Bonavita", "Coffee Grinder", [])).toBe(true);
+    expect(isMerchandise("Linea Mini", "Espresso Machine", [])).toBe(true);
+  });
+
+  it("does not treat mug in the product type as merch", () => {
+    // One roaster types its coffees "Special Mug".
+    expect(isMerchandise("Kenya AA", "Special Mug", [])).toBe(false);
+  });
+
+  it("flags a category word in a tag", () => {
+    expect(isMerchandise("Logo Item", "", ["Merch"])).toBe(true);
+    expect(isMerchandise("Logo Item", "", ["Brewing_Equipment"])).toBe(true);
+  });
+
+  it("ignores tags when the product type names coffee", () => {
+    expect(isMerchandise("Ethiopia Guji", "Coffee", ["Merch"])).toBe(false);
+  });
+
+  it("ignores gift, brewing and accessories tags", () => {
+    expect(isMerchandise("Ethiopia Guji", "", ["gifts", "brewing", "Gift Guide: Coffee", "accessories"])).toBe(false);
+  });
+});
+
+describe("hasRetiredTag", () => {
+  it.each([["archived"], ["Sold Out"], [" soldout "], ["Discontinued"]])("is true for %s", (tag) => {
+    expect(hasRetiredTag(["Washed", tag])).toBe(true);
+  });
+
+  it("is false for tags that only contain a retired word", () => {
+    expect(hasRetiredTag(["archive-blend", "sold out soon", "Washed"])).toBe(false);
   });
 });
