@@ -10,8 +10,9 @@ export function useOwnerActions({ setSources, setSuggestions }: UseOwnerActionsP
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
 
-  // Never rejects: errors become a status message, so callers can await it in click handlers.
-  async function doAction(action: string, payload: Record<string, string>) {
+  // Never rejects: errors become a status message, so callers can await it in
+  // click handlers. Resolves true when the server accepted the action.
+  async function doAction(action: string, payload: Record<string, string>): Promise<boolean> {
     setBusy(true);
     setStatusMessage("");
     try {
@@ -26,9 +27,11 @@ export function useOwnerActions({ setSources, setSuggestions }: UseOwnerActionsP
       if (!res.ok) setStatusMessage(data.error ?? "Action failed.");
       else if (data.discovery?.message) setStatusMessage(data.discovery.message);
       else setStatusMessage("Saved.");
+      return res.ok;
     } catch (err) {
       console.error(`Owner action ${action} failed:`, err);
       setStatusMessage("Action failed: the server did not return a valid response.");
+      return false;
     } finally {
       setBusy(false);
     }

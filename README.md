@@ -130,6 +130,7 @@ The owner credentials always work as a fallback login, even when the database is
   - `add`
   - `toggle`
   - `remove`
+  - `edit` (changes a listing's feed URL, name and website in place; on/off is kept. 404 when the listing is gone, 409 when another listing has the new feed URL. A changed feed URL deletes the repair card about the old feed.)
   - `rescan_failed` (writes suggestion cards for failed feeds; it never changes the feed list. It starts no new feed after 35 seconds, and a feed starts no new probe after 20 seconds, so one request can take about 50 seconds. The message says how many feeds were not checked yet. Click again to continue. Without Turso, one request checks every failed feed and saves no cards.)
   - `approve_suggestion`, `dismiss_suggestion`, `delete_dead_source`
   - `undo_auto_replace` (restores a feed the daily repair replaced and turns automatic repair off for it)
@@ -278,7 +279,8 @@ Every captured coffee is kept. The site shows only coffees released in the last 
 
 - A refresh captures entries released in the last 30 days (`RELEASE_WINDOW_DAYS` in `src/lib/constants.ts`).
 - Stored coffees are never deleted for age. `getCoffees()` (`RECENT_COFFEES_SQL`) returns only rows whose ISO release date is inside the window, so the table, search, filters and the roasters page show the same window.
-- The store decides if a coffee is for sale. After each cron refresh, `runAvailabilityChecks` checks product pages until 40 seconds after the refresh started, coffees never checked first. It runs 10 checks at a time, with one request at a time to each store. A store's first request with no answer ends its checks for that run. On Shopify it reads `/products/<handle>.js`: `available: false` or a retired tag means not for sale. It reads the product page only when that address answers 404 or something that is not product JSON. On other stores only a 404 or 410 page means not for sale. A coffee not for sale gets `unavailable_at` and is hidden, but its row is kept. A later check that finds it for sale shows it again. A failed check changes nothing. Merch is not checked.
+- A coffee shows only while a listing that is on has its roaster's name (trimmed, case ignored, as on the roasters page). Remove or turn off a listing and its coffees leave the site at once; the rows are kept, and adding the listing back under the same name shows them again.
+- The store decides if a coffee is for sale. After each cron refresh, `runAvailabilityChecks` checks product pages of listed roasters until 40 seconds after the refresh started: coffees never checked first, newest release first among them, then the longest unchecked. It runs 10 checks at a time, with one request at a time to each store. A store's first request with no answer ends its checks for that run. On Shopify it reads `/products/<handle>.js`: `available: false` or a retired tag means not for sale. It reads the product page only when that address answers 404 or something that is not product JSON. On other stores only a 404 or 410 page means not for sale. A coffee not for sale gets `unavailable_at` and is hidden, but its row is kept. A later check that finds it for sale shows it again. A failed check changes nothing. Merch is not checked.
 - A second copy of the same coffee (same name, link and release date) is removed.
 - Feed result status rows not checked in 30 days are cleaned.
 

@@ -7,6 +7,7 @@ import {
   hasTurso,
   removeFeedSource,
   toggleFeedSource,
+  updateFeedSource,
   upsertFeedSource,
 } from "./db";
 import { createInMemoryStore, InMemoryStore } from "./sources";
@@ -56,6 +57,17 @@ export async function addOrUpdateMasterSource(source: FeedSource): Promise<FeedS
     });
   }
   return store.addSource(source);
+}
+
+// Changes the listing at oldUrl in place; whether it is on does not change.
+// The caller checks that oldUrl exists and that no other listing has the new URL.
+export async function editMasterSource(oldUrl: string, source: FeedSource): Promise<FeedSource[]> {
+  if (hasTurso()) {
+    await ensureDbInit();
+    await updateFeedSource(oldUrl, source);
+    return getFeedSources(false);
+  }
+  return getMemStore().updateSource(oldUrl, { name: source.name, url: source.url, website: source.website });
 }
 
 export async function removeMasterSource(url: string): Promise<FeedSource[]> {

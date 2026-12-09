@@ -189,6 +189,17 @@ export async function upsertFeedSource(source: FeedSource): Promise<void> {
   });
 }
 
+// Changes a listing's feed URL, name and website in place. Whether it is on
+// does not change.
+export async function updateFeedSource(oldUrl: string, source: FeedSource): Promise<void> {
+  const db = getClient();
+  if (!db) return;
+  await db.execute({
+    sql: `UPDATE feed_sources SET url = ?, name = ?, website = ?, updated_at = datetime('now') WHERE url = ?`,
+    args: [source.url, source.name, source.website || source.url, oldUrl],
+  });
+}
+
 export async function removeFeedSource(url: string): Promise<void> {
   const db = getClient();
   if (!db) return;
@@ -269,24 +280,34 @@ export async function upsertCoffees(entries: CoffeeEntry[]): Promise<void> {
 const IN_WINDOW_SQL = `date LIKE '20__-%'
       AND date >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${RELEASE_WINDOW_DAYS} days')`;
 
-// Coffees are kept forever; the site shows those released in the window that
-// the store has not been seen to stop selling.
+// A coffee belongs to a listing that exists and is on. The roaster column holds
+// a copy of the listing's name, so the match is on the name, trimmed and
+// lowercased as in roasterSummary.joinKey. A removed or turned-off listing
+// takes its coffees off the site; the rows stay.
+const LISTED_SQL = `lower(trim(roaster)) IN (SELECT lower(trim(name)) FROM feed_sources WHERE enabled = 1)`;
+
+// Coffees are kept forever; the site shows those released in the window, from
+// a listed roaster, that the store has not been seen to stop selling.
 export const RECENT_COFFEES_SQL = `
     SELECT * FROM coffees
     WHERE ${IN_WINDOW_SQL}
+      AND ${LISTED_SQL}
       AND unavailable_at IS NULL
     ORDER BY date DESC
   `;
 
-// Coffees in the window, hidden ones included so a restock shows again, in the
-// order to check them: never checked first, then the longest unchecked.
+// Coffees in the window from a listed roaster, hidden ones included so a
+// restock shows again, in the order to check them: never checked first, newest
+// release first among those (the top of the home page, and where a store that
+// republishes its archive shows up), then the longest unchecked.
 // Merchandise is not checked.
 const COFFEES_TO_CHECK_SQL = `
     SELECT id, link FROM coffees
     WHERE ${IN_WINDOW_SQL}
+      AND ${LISTED_SQL}
       AND is_merch = 0
       AND link LIKE 'http%'
-    ORDER BY availability_checked_at IS NOT NULL, availability_checked_at
+    ORDER BY availability_checked_at IS NOT NULL, availability_checked_at, date DESC
   `;
 
 export async function listCoffeesToCheck(): Promise<Array<{ id: string; link: string }>> {

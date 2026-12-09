@@ -1,6 +1,7 @@
-import { ReactNode } from "react";
+import { ReactNode, useState } from "react";
 import { FeedFailure, FeedSource } from "@/lib/types";
 import { describeFailure } from "@/lib/feedFilters";
+import { EditedSource, EditSourceForm } from "./EditSourceForm";
 
 interface FeedSourceItemProps {
   source: FeedSource;
@@ -9,10 +10,12 @@ interface FeedSourceItemProps {
   busy: boolean;
   onToggle: () => void;
   onRemove: () => void;
+  onEdit: (edited: EditedSource) => Promise<boolean>;
   children?: ReactNode;
 }
 
-export function FeedSourceItem({ source, status, failure, busy, onToggle, onRemove, children }: FeedSourceItemProps) {
+export function FeedSourceItem({ source, status, failure, busy, onToggle, onRemove, onEdit, children }: FeedSourceItemProps) {
+  const [editing, setEditing] = useState(false);
   return (
     <div className={`${source.enabled === false ? "opacity-50" : ""}`}>
       {/* Below sm the name and URL take a second line, so they get the full width. */}
@@ -29,8 +32,10 @@ export function FeedSourceItem({ source, status, failure, busy, onToggle, onRemo
           )}
         </div>
         <a href={source.website} target="_blank" rel="noopener noreferrer" className="ml-auto py-2 text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition flex-shrink-0">Visit</a>
+        <button onClick={() => setEditing(true)} disabled={busy || editing} aria-label={`Edit ${source.name}`} className="py-2 text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition flex-shrink-0">Edit</button>
         <button onClick={onRemove} disabled={busy} className="py-2 text-xs text-red-400 hover:text-red-600 transition flex-shrink-0">Remove</button>
       </div>
+      {editing && <EditSourceForm source={source} busy={busy} onSave={onEdit} onClose={() => setEditing(false)} />}
       {children}
     </div>
   );

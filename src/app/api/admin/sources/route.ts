@@ -6,6 +6,7 @@ import {
 } from "@/lib/db";
 import {
   addOrUpdateMasterSource,
+  editMasterSource,
   getSourceFailures,
   getSourceHealth,
   listMasterSources,
@@ -159,6 +160,31 @@ async function handleAdd(body: Record<string, unknown>) {
   return NextResponse.json({ sources });
 }
 
+// Changes a listing's feed URL, name and website in place, so the owner does
+// not have to remove it and add it again. A card about the old feed no longer
+// applies, so it is deleted.
+async function handleEdit(body: Record<string, unknown>) {
+  const { oldUrl, newUrl, name, website } = body;
+  if (!isValidUrl(oldUrl) || !isValidUrl(newUrl) || !isNonEmptyString(name)) {
+    return NextResponse.json({ error: "oldUrl and newUrl must be valid URLs, name must be a non-empty string" }, { status: 400 });
+  }
+  if (website !== undefined && !isValidUrl(website)) {
+    return NextResponse.json({ error: "website must be a valid URL if provided" }, { status: 400 });
+  }
+  const current = await listMasterSources();
+  if (!current.some((s) => s.url === oldUrl)) {
+    return NextResponse.json({ error: "This listing no longer exists. Reload the page." }, { status: 404 });
+  }
+  const urlChanged = newUrl !== oldUrl;
+  if (urlChanged && current.some((s) => s.url === newUrl)) {
+    return NextResponse.json({ error: "Another listing already uses this feed URL." }, { status: 409 });
+  }
+  const sources = await editMasterSource(oldUrl, { name, url: newUrl, website: (website as string) || newUrl });
+  if (urlChanged && hasTurso()) await deleteFeedSuggestion(oldUrl);
+  const suggestions = hasTurso() ? await listFeedSuggestions() : [];
+  return NextResponse.json({ sources, suggestions });
+}
+
 async function handleRemove(body: Record<string, unknown>) {
   if (!isValidUrl(body.url)) {
     return NextResponse.json({ error: "url must be a valid URL" }, { status: 400 });
@@ -197,6 +223,7 @@ export async function POST(request: NextRequest) {
     case "undo_auto_replace":  return handleUndoAutoReplace(body);
     case "preview_feed":       return handlePreviewFeed(body);
     case "add":                return handleAdd(body);
+    case "edit":               return handleEdit(body);
     case "remove":             return handleRemove(body);
     case "toggle":             return handleToggle(body);
     default:
