@@ -148,24 +148,29 @@ describe("visitor login", () => {
 });
 
 describe("Clarity tag (src/app/layout.tsx)", () => {
+  const TAG_URL = "https://www.clarity.ms/tag/zpiise5vuf";
   const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0 Safari/537.36";
   const HEADLESS_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) HeadlessChrome/120.0.0.0 Safari/537.36";
 
   // Playwright sets navigator.webdriver to true; the init script sets it to false.
   it.each([
-    ["webdriver on, browser user agent: not loaded", true, BROWSER_UA, "undefined"],
-    ["webdriver off, HeadlessChrome user agent: not loaded", false, HEADLESS_UA, "undefined"],
-    ["webdriver off, browser user agent: loaded", false, BROWSER_UA, "function"],
+    ["webdriver on, browser user agent: not loaded", true, BROWSER_UA, []],
+    ["webdriver off, HeadlessChrome user agent: not loaded", false, HEADLESS_UA, []],
+    ["webdriver off, browser user agent: loaded", false, BROWSER_UA, [TAG_URL]],
   ])("%s", async (_label, webdriver, userAgent, expected) => {
     const context = await browser.newContext({ userAgent });
     if (!webdriver) {
       await context.addInitScript(() => Object.defineProperty(navigator, "webdriver", { get: () => false }));
     }
-    // Never send test sessions to the real Clarity project.
-    await context.route(/clarity\.ms/, (route: any) => route.abort());
+    // Record each Clarity request and abort it: test sessions never reach the real project.
+    const requested: string[] = [];
+    await context.route(/clarity\.ms/, (route: any) => {
+      requested.push(route.request().url());
+      return route.abort();
+    });
     const page = await context.newPage();
     await page.goto(`${appUrl}/login`);
-    expect(await page.evaluate(() => typeof (window as any).clarity)).toBe(expected);
+    expect(requested).toEqual(expected);
   });
 });
 
